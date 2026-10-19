@@ -9,7 +9,7 @@
 
 import { sessionTag } from './notes'
 
-export type RedChannel = 'lamp' | 'blush' | 'hold' | 'refusal' | 'haemorrhage'
+export type RedChannel = 'lamp' | 'blush' | 'hold' | 'refusal' | 'haemorrhage' | 'citation' | 'collision'
 export type RedLevel = 'amber' | 'red'
 export type RedHow = 'lapsed' | 'cleared' | 'answered' | 'failed' | 'burst'
 
@@ -44,14 +44,16 @@ const WHY_MAX = 140
 const FIX_MAX = 200
 
 /** The fix, per channel (Bradley's words, 2026-10-11). A blush's fix is its own undo text. */
-export const FIX: Readonly<Record<'hold' | 'refusal' | 'haemorrhage' | 'lamp', string>> = {
+export const FIX: Readonly<Record<'hold' | 'refusal' | 'haemorrhage' | 'lamp' | 'citation' | 'collision', string>> = {
   hold: 'answer the hold, or name what it touches: WITH w AS (<statement> RETURNING *) SELECT * FROM w',
   refusal: "nothing was written: read the guard's reason, change the statement, and read the target back before any retry",
   haemorrhage: 'the write happened: check what it touched',
   lamp: 'none: the lamp test proves the red channel works',
+  citation: 'the evidence did not check out: read the change back after making it and cite words from that output, not from its input',
+  collision: "another live session wrote this file minutes ago: re-read it before the next edit, and commit with git commit -- <paths> so neither sweeps the other's work",
 }
 
-const CHANNELS: readonly RedChannel[] = ['lamp', 'blush', 'hold', 'refusal', 'haemorrhage']
+const CHANNELS: readonly RedChannel[] = ['lamp', 'blush', 'hold', 'refusal', 'haemorrhage', 'citation', 'collision']
 const LEVELS: readonly RedLevel[] = ['amber', 'red']
 const HOWS: readonly RedHow[] = ['lapsed', 'cleared', 'answered', 'failed', 'burst']
 

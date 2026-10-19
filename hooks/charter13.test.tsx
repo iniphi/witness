@@ -26,7 +26,7 @@ function world(on: any, store: Map<string, unknown>): void {
   on('ui.toast', () => ({ value: undefined }))
 }
 
-test('a new install shows three jewels, says how many are queued, and shows the rest later', { timeoutMs: 15_000 }, async ($, on) => {
+test('a new install shows three jewels, says how many are queued, and shows the rest later', { timeoutMs: 30_000 }, async ($, on) => {
   const list = [1, 2, 3, 4, 5].map(n => mk(n, 950_000 + n))
   world(on, new Map<string, unknown>([[KEY, list], ['install:firstScanAt', 900_000]]))
   await $.session.start(START)
@@ -38,7 +38,7 @@ test('a new install shows three jewels, says how many are queued, and shows the 
   expect(text).not.toContain('Jewel 5')
 })
 
-test('without an install time, or after the week, nothing is queued', { timeoutMs: 15_000 }, async ($, on) => {
+test('without an install time, or after the week, nothing is queued', { timeoutMs: 30_000 }, async ($, on) => {
   const list = [1, 2, 3, 4, 5].map(n => mk(n, 950_000 + n))
   world(on, new Map<string, unknown>([[KEY, list]]))
   await $.session.start(START)

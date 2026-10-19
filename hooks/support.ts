@@ -325,14 +325,15 @@ export function withoutQuoted(text: string): string {
 }
 
 /**
- * The print, for a project that keeps no session log, on the /close prompt itself as a note
+ * The print, when no session log is open at /close, on the /close prompt itself as a note
  * the close skill reads (a field report: 604_wasgenring's light protocol keeps none, so
- * Step 4b had nothing to triage).
+ * Step 4b had nothing to triage). A session opened without /start has no log until /close
+ * writes one (2026-10-18, three sessions), so the note never says the project keeps none.
  */
 export function closePrintNote(print: string, estate = true): string {
   const settle = estate ? 'triage it in /close Step 4b' : 'settle it'
   return [
-    `witness: this project keeps no session log, so the watch print could not be written into one. It follows here: ${settle} as if it stood in the log, and give the verdicts in the close summary.`,
+    `witness: no session log was open when /close was typed, so the watch print could not be written into one. It follows here: ${settle} as if it stood in the log, and give the verdicts in the close summary.`,
     '',
     print.trim(),
   ].join('\n')

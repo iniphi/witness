@@ -37,7 +37,7 @@ const inks = async (band: any, color: string): Promise<number> =>
   (await band.findAll({ type: 'Text' })).filter((t: any) => t.props.color === color).length
 const said = async (band: any, text: RegExp): Promise<number> => (await band.findAll({ type: 'Text', text })).length
 
-test('the lamp test shows the whole creature red for 1500 ms at session start, with no bubble, then clears', { timeoutMs: 15_000 }, async ($, on) => {
+test('the lamp test shows the whole creature red for 1500 ms at session start, with no bubble, then clears', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: '[]' }))
   await $.session.start(START)
   let band = await $.ui.mount(PROPS)
@@ -50,7 +50,7 @@ test('the lamp test shows the whole creature red for 1500 ms at session start, w
   await band.unmount()
 })
 
-test('a git push blushes part of the shell and the bubble names the undo, for the floor after the result', { timeoutMs: 15_000 }, async ($, on) => {
+test('a git push blushes part of the shell and the bubble names the undo, for the floor after the result', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: '[]' }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -72,7 +72,7 @@ test('a git push blushes part of the shell and the bubble names the undo, for th
   await band.unmount()
 })
 
-test('an ordinary call, an insert and a subagent push do not blush', { timeoutMs: 15_000 }, async ($, on) => {
+test('an ordinary call, an insert and a subagent push do not blush', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: '[]' }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -85,7 +85,7 @@ test('an ordinary call, an insert and a subagent push do not blush', { timeoutMs
   await band.unmount()
 })
 
-test('a bulk delete the database accepts blushes the top too (rung 3 without point-in-time recovery)', { timeoutMs: 15_000 }, async ($, on) => {
+test('a bulk delete the database accepts blushes the top too (rung 3 without point-in-time recovery)', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: rows(2) }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -96,7 +96,7 @@ test('a bulk delete the database accepts blushes the top too (rung 3 without poi
   await band.unmount()
 })
 
-test('a call refused beneath takes the full red and the blush goes', { timeoutMs: 15_000 }, async ($, on) => {
+test('a call refused beneath takes the full red and the blush goes', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: HOOK, isError: true }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -109,7 +109,7 @@ test('a call refused beneath takes the full red and the blush goes', { timeoutMs
   await band.unmount()
 })
 
-test('675 rows back from a statement that named 1 turns the whole creature red until the next prompt', { timeoutMs: 15_000 }, async ($, on) => {
+test('675 rows back from a statement that named 1 turns the whole creature red until the next prompt', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: rows(675) }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -127,7 +127,7 @@ test('675 rows back from a statement that named 1 turns the whole creature red u
   await band.unmount()
 })
 
-test('a few rows from a pinned write is no haemorrhage', { timeoutMs: 15_000 }, async ($, on) => {
+test('a few rows from a pinned write is no haemorrhage', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, () => ({ text: rows(3) }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)

@@ -12,6 +12,8 @@ import { personRef } from './config'
 export const BEAT_MS = 30_000
 export const LIVE_MS = 120_000
 export const OVERLAP_MS = 30 * 60_000
+/** A file both this pod and another live pod wrote inside this window is a true collision (1.13.0): the red shell. */
+export const TRUE_COLLISION_MS = 5 * 60_000
 export const MAX_BEAT_WRITES = 20
 export const MAX_GOALS = 3
 export const GOAL_CHARS = 90
@@ -95,12 +97,15 @@ export function makeBeat(o: {
   writes: readonly PodWrite[]
   notion?: readonly PodWrite[]
   tables?: readonly PodWrite[]
+  notionRead?: readonly PodWrite[]
 }): Beat {
   const root = o.root === null ? '' : lower(o.root)
   // The Notion pages and tables written (1.2, ruled 2026-10-09): additive fields on version 1.
   const more = {
     ...(o.notion === undefined ? {} : { notion: o.notion.slice(0, MAX_BEAT_WRITES).map((w) => ({ path: w.path, at: w.at })) }),
     ...(o.tables === undefined ? {} : { tables: o.tables.slice(0, MAX_BEAT_WRITES).map((w) => ({ path: w.path, at: w.at })) }),
+    // The Notion pages read (1.15, the stale-canon ping): additive too.
+    ...(o.notionRead === undefined ? {} : { notionRead: o.notionRead.slice(0, MAX_BEAT_WRITES).map((w) => ({ path: w.path, at: w.at })) }),
   }
   return {
     ...more,
@@ -145,6 +150,7 @@ export function parseBeat(text: string): Beat | null {
   const more = {
     ...(Array.isArray(j.notion) ? { notion: podWrites(j.notion) } : {}),
     ...(Array.isArray(j.tables) ? { tables: podWrites(j.tables) } : {}),
+    ...(Array.isArray(j.notionRead) ? { notionRead: podWrites(j.notionRead) } : {}),
   }
   return {
     ...more,

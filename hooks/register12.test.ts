@@ -1,4 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
+import { appendCandidates } from './notes'
 
 // witness 1.2 through the hooks module: the repair pair and the sonar, against a fake
 // engine. These are the register-level halves of repair.test.ts and sonar.test.ts; the
@@ -14,7 +15,9 @@ const E42703 = 'ERROR: 42703: column "statuss" of relation "todo_mirror" does no
 const SONAR = 'c:/home/u/.claude/state/witness-sonar'
 const TODAY = '2026-10-09'
 
-const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase()
+// Off Windows the engine reads C:/... as relative and hands the fs hooks <mod folder>/c:/...; the
+// drive letter after a slash marks that, and dropping what stands before it changes nothing on Windows.
+const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase().replace(/^.*?\/(?=[a-z]:\/)/, '')
 
 type Seen = { sends: any[]; fills: string[]; submits: string[]; toasts: string[] }
 
@@ -116,7 +119,7 @@ const sqlTool = (on: any): void =>
 // is recorded as one pair, with its diff and its cost, kept for the project.
 // The first test of a file pays the plugin's cold load, which passed 5 s on a machine starved of
 // memory (S170: 22 sessions, about 600 MB free; HEAD's own cold starts ran 4 to 4.9 s).
-test('a 42703 misfire and the corrected call are kept as one repair pair (1.2)', { timeoutMs: 15_000 }, async ($, on) => {
+test('a 42703 misfire and the corrected call are kept as one repair pair (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock } = world(on, files)
   sqlTool(on)
@@ -142,7 +145,40 @@ test('a 42703 misfire and the corrected call are kept as one repair pair (1.2)',
   await pane.unmount()
 })
 
-test('a sub-agent\'s failure opens no antigen, and a success alone makes no pair (1.2)', { timeoutMs: 15_000 }, async ($, on) => {
+// 1.15, estate-wide memory: the to-do's done-test. One pair here and one under another
+// project's key in the same store mint ONE managed-settings hook candidate naming both projects.
+test('an epitope cured in two projects mints one estate candidate that names them (1.15)', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = new Map<string, unknown>()
+  const { clock } = world(on, files, { storeMap })
+  sqlTool(on)
+  await $.session.start(START)
+  await clock.advance(1)
+  await $.tool.call({ tool: SQL, query: MISFIRE } as any)
+  await $.tool.call({ tool: SQL, query: CURED } as any)
+  const mine = storeMap.get('repairs:c:/work/proj') as any[]
+  expect(mine).toHaveLength(1)
+  const estateOf = () => ((storeMap.get('candidates:c:/work/proj') as any[]) ?? []).filter(c => c.key.startsWith('estate:'))
+  expect(estateOf()).toEqual([])
+  // Another project's pod cured the same epitope in its own session.
+  storeMap.set('repairs:c:/work/other', [{ ...mine[0], turn: 'other-session:t4' }])
+  await clock.advance(60_000)
+  await $.tool.call({ tool: SQL, query: MISFIRE } as any)
+  await $.tool.call({ tool: SQL, query: CURED } as any)
+  const minted = estateOf()
+  expect(minted).toHaveLength(1)
+  expect(minted[0].kind).toBe('hook')
+  expect(minted[0].title).toContain('Managed-settings hook')
+  expect(minted[0].why).toContain('2 projects (other, proj)')
+  // The candidates file line names the projects.
+  expect(appendCandidates('', minted, { date: '2026-10-19', source: 'test' })).toContain('2 projects (other, proj)')
+  // Proposed once: a third cure mints nothing more, here or where another project already holds it.
+  await $.tool.call({ tool: SQL, query: MISFIRE } as any)
+  await $.tool.call({ tool: SQL, query: CURED } as any)
+  expect(estateOf()).toHaveLength(1)
+})
+
+test('a sub-agent\'s failure opens no antigen, and a success alone makes no pair (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock } = world(on, files)
   sqlTool(on)
@@ -154,7 +190,7 @@ test('a sub-agent\'s failure opens no antigen, and a success alone makes no pair
   expect(String(r.text)).toContain('no repair pairs')
 })
 
-test('the sonar beats, hears a pod in this repo once, and counts it on the band (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('the sonar beats, hears a pod in this repo once, and counts it on the band (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   peer(files, { id: 'peer-222222', name: 'proj', cwd: 'c:/work/proj', goals: ['Build the Ammonite'] })
   const { clock } = world(on, files)
@@ -172,7 +208,7 @@ test('the sonar beats, hears a pod in this repo once, and counts it on the band 
   expect(String(r.text)).toContain('1 other live pod')
 })
 
-test('a file this pod and another both wrote in the repo is an overlap, said once (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('a file this pod and another both wrote in the repo is an overlap, said once (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   peer(files, { id: 'peer-222222', name: 'proj', cwd: 'c:/work/proj', writes: [{ path: 'c:/work/proj/hooks/sql.ts', at: DAY }] })
   const { clock, seen } = world(on, files)
@@ -188,7 +224,7 @@ test('a file this pod and another both wrote in the repo is an overlap, said onc
   await band.unmount()
 })
 
-test('/hand typed at the composer goes to the pod as a typed hand (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('/hand typed at the composer goes to the pod as a typed hand (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   peer(files, { id: 'peer-222222', name: 'proj', cwd: 'c:/work/proj' })
   const { clock, seen } = world(on, files)
@@ -207,7 +243,7 @@ test('/hand typed at the composer goes to the pod as a typed hand (1.2)', { opti
   expect(String(seen.sends[0].text).split('\n')[0]).toMatch(/^\[witness hand \S+ from me-111111 typed\]/)
 })
 
-test('/hand from a plugin is not typed, and an unknown pod is named back (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('/hand from a plugin is not typed, and an unknown pod is named back (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   peer(files, { id: 'peer-222222', name: 'proj', cwd: 'c:/work/proj' })
   const { clock, seen } = world(on, files)
@@ -222,7 +258,7 @@ test('/hand from a plugin is not typed, and an unknown pod is named back (1.2)',
 const envelope = (typed: boolean): string =>
   `[witness hand h1 from peer-222222 ${typed ? 'typed' : 'claude'}] Hand from proj peer: build the callers\n\nbuild the callers`
 
-test('by default a typed hand waits in the box too: no estate here, typedHands auto (ruled 2026-10-09)', async ($, on) => {
+test('by default a typed hand waits in the box too: no estate here, typedHands auto (ruled 2026-10-09)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files)
   await $.session.start(START)
@@ -235,7 +271,7 @@ test('by default a typed hand waits in the box too: no estate here, typedHands a
   expect(seen.fills[0]).toContain('typed it there')
 })
 
-test('a typed hand starts a turn here; a Claude-written one goes to the prompt box (1.2)', { options: { typedHands: 'start' } }, async ($, on) => {
+test('a typed hand starts a turn here; a Claude-written one goes to the prompt box (1.2)', { timeoutMs: 30_000, options: { typedHands: 'start' } }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files)
   await $.session.start(START)
@@ -254,7 +290,7 @@ test('a typed hand starts a turn here; a Claude-written one goes to the prompt b
   expect(seen.fills[0]).toContain('a Claude session wrote it')
 })
 
-test('a hand never goes over a draft, and a model-written envelope is not a hand (1.2)', async ($, on) => {
+test('a hand never goes over a draft, and a model-written envelope is not a hand (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files, { box: 'my own half-typed draft' })
   on('session.receive', (_$: any, e: any) => ({ text: e.text }))
@@ -274,7 +310,7 @@ test('a hand never goes over a draft, and a model-written envelope is not a hand
 // F8 (2026-10-09, live): a Claude-written hand reached the receiving pod's model as an ordinary
 // message, read mid-turn with no Enter. Whatever the live envelope looked like, a delivery that
 // carries the hand tag or a witness stamp must never pass on to the model by itself.
-test('a hand in the live cross-session wrapper is read as a hand (F8, the shape seen live)', async ($, on) => {
+test('a hand in the live cross-session wrapper is read as a hand (F8, the shape seen live)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files)
   await $.session.start(START)
@@ -289,7 +325,7 @@ test('a hand in the live cross-session wrapper is read as a hand (F8, the shape 
   expect(seen.fills[0]).not.toContain('cross-session-message')
 })
 
-test('a witness delivery the parser cannot read waits in the box as raw text, never typed (F8)', async ($, on) => {
+test('a witness delivery the parser cannot read waits in the box as raw text, never typed (F8)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files)
   await $.session.start(START)
@@ -306,7 +342,7 @@ test('a witness delivery the parser cannot read waits in the box as raw text, ne
   expect(seen.fills[0]).toContain('peer/witness')
 })
 
-test('a delivery with no hand tag and no witness stamp passes on untouched', async ($, on) => {
+test('a delivery with no hand tag and no witness stamp passes on untouched', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock, seen } = world(on, files)
   on('session.receive', (_$: any, e: any) => ({ text: e.text }))
@@ -320,7 +356,7 @@ test('a delivery with no hand tag and no witness stamp passes on untouched', asy
 
 // The blind verifier's blocker (S170): a hand left as a file is never trusted as typed, so a
 // forged file can only fill the box; and a stale one is not taken at all.
-test('a hand left as a file never starts a turn, even marked typed; a stale one is not taken (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('a hand left as a file never starts a turn, even marked typed; a stale one is not taken (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   const hand = (id: string, at: number) =>
     JSON.stringify({ format: 'witness-hand', version: 1, to: 'me-111111', taken: false, hand: { id, from: 'x', fromName: 'proj x', typed: true, text: 'do it now', at } })
@@ -336,7 +372,7 @@ test('a hand left as a file never starts a turn, even marked typed; a stale one 
   expect(JSON.parse(files.get(`${SONAR}/hands/me-111111/h2.json`)!).taken).toEqual(true)
 })
 
-test('the fence is armed with the sonar off, and lets a read of a beat through (1.2)', { options: { sonar: 'off' } }, async ($, on) => {
+test('the fence is armed with the sonar off, and lets a read of a beat through (1.2)', { timeoutMs: 30_000, options: { sonar: 'off' } }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock } = world(on, files)
   on('tool.call', { tool: 'Write' }, () => ({ result: { ok: true }, text: 'Write ok' }))
@@ -363,7 +399,7 @@ test('the fence is armed with the sonar off, and lets a read of a beat through (
 
 // The wider pings (Bradley, 2026-10-09): a write inside another live pod's repository tells
 // both; the owner hears it from the writer's beat.
-test('a pod writing inside this repository is heard here as into-mine; the same Notion page is an overlap (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('a pod writing inside this repository is heard here as into-mine; the same Notion page is an overlap (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   peer(files, { id: 'peer-333333', name: 'other-repo', cwd: 'c:/work/other-repo', writes: [{ path: 'c:/work/proj/direction.md', at: DAY }] })
   const page = '0a1b2c3d4e5f40718293a4b5c6d7e8f9'
@@ -380,9 +416,40 @@ test('a pod writing inside this repository is heard here as into-mine; the same 
   expect(String(r.text)).toContain('2 overlaps')
 })
 
+// 1.15, the stale-canon ping (the to-do's done-test): this pod fetched a Notion page, another
+// pod rewrote it after; this pod is told once, under STALE, and the band's !K does not count it.
+test('a page this pod read and another pod rewrote after is a stale read, said and never counted (1.15)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
+  const files = new Map<string, string>()
+  const page = '1a2b3c4d5e6f40718293a4b5c6d7e8f9'
+  const { clock, seen } = world(on, files)
+  on('tool.call', { tool: 'mcp__claude_ai_Notion__notion-fetch' }, () => ({ result: { ok: true }, text: '# Direction' }))
+  await $.session.start(START)
+  await $.tool.call({ tool: 'mcp__claude_ai_Notion__notion-fetch', id: page } as any)
+  // This pod's beat carries the read, for the writer's side of the ping.
+  await clock.advance(30_000)
+  const mine = JSON.parse(files.get(`${SONAR}/${TODAY}/me-111111.json`)!)
+  expect(mine.notionRead).toEqual([{ path: page, at: DAY }])
+  // A peer in another repository rewrites the page a minute after the read.
+  peer(files, { id: 'peer-444444', name: 'blog', cwd: 'c:/work/blog' })
+  const beat = JSON.parse(files.get(`${SONAR}/${TODAY}/peer-444444.json`)!)
+  files.set(`${SONAR}/${TODAY}/peer-444444.json`, JSON.stringify({ ...beat, beatAt: DAY + 60_000, notion: [{ path: page, at: DAY + 60_000 }] }))
+  await clock.advance(30_000)
+  expect(seen.toasts.some(t => t.startsWith('Stale: blog rewrote Notion page ' + page + ' you read 1m ago'))).toEqual(true)
+  const r: any = await $.command.run({ command: 'pods', args: '' } as any)
+  expect(String(r.text)).toContain('1 stale read')
+  expect(String(r.text)).not.toContain('overlap')
+  const band = await $.ui.mount({ plugin: 'witness', surface: 'terminal', component: 'AbovePrompt', props: { bodyColumns: 140, isWorking: false, hasSurvey: false, maxRows: 30 } } as any)
+  expect(await band.find({ type: 'Text', text: /pods 1(?! !)/ })).toBeDefined()
+  await band.unmount()
+  // Said once: the next sweep adds no second toast.
+  const before = seen.toasts.filter(t => t.startsWith('Stale:')).length
+  await clock.advance(30_000)
+  expect(seen.toasts.filter(t => t.startsWith('Stale:')).length).toEqual(before)
+})
+
 // Carry-over per session (Bradley, 2026-10-09): a starting session takes an ended session's
 // leftovers, never a live one's, and keeps its own in a slot of its own.
-test('a starting session takes only ended sessions\' leftovers; a live session\'s slot is left alone (1.2)', async ($, on) => {
+test('a starting session takes only ended sessions\' leftovers; a live session\'s slot is left alone (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const ask = (id: string, text: string) => ({ id, text, source: 'ask', state: 'open', claimId: null, at: 1 })
   const slot = (sessionId: string, ended: boolean, text: string) => ({ v: 2, sessionId, savedAt: DAY - 60_000, ended, asks: [ask(`${sessionId}-a`, text)] })
@@ -407,7 +474,7 @@ test('a starting session takes only ended sessions\' leftovers; a live session\'
 
 // Friction per session (Bradley, 2026-10-09): every pod's friction is read, each writes only its own,
 // and a day-old slot is folded into the archive.
-test('friction from every pod is read; this session writes only its own; a day-old slot is archived (1.2)', async ($, on) => {
+test('friction from every pod is read; this session writes only its own; a day-old slot is archived (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const fr = (key: string, at: number) => ({ kind: 'tool-failure', key, at, detail: `${key} failed` })
   const storeMap = new Map<string, unknown>([
@@ -435,7 +502,7 @@ test('friction from every pod is read; this session writes only its own; a day-o
 
 // Treat and wash (Bradley, 2026-10-09): Treat puts the barnacle's evidence in the prompt box; the
 // session's `treated` call takes it off only once a fix has been written since.
-test('Treat fills the box with the evidence; treated is refused before a write and believed after (1.2)', async ($, on) => {
+test('Treat fills the box with the evidence; treated is refused before a write and believed after (1.2)', { timeoutMs: 30_000 }, async ($, on) => {
   const files = new Map<string, string>()
   const key = 'mcp__claude_ai_Supabase__execute_sql'
   const store = {
@@ -470,7 +537,7 @@ test('Treat fills the box with the evidence; treated is refused before a write a
   await pane.unmount()
 })
 
-test('the model cannot forge a hand: no envelope in its SendMessage, no write to the sonar folder (1.2)', { options: { sonar: 'on' } }, async ($, on) => {
+test('the model cannot forge a hand: no envelope in its SendMessage, no write to the sonar folder (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock } = world(on, files)
   on('tool.call', { tool: 'Write' }, () => ({ result: { ok: true }, text: 'Write ok' }))

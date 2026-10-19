@@ -14,8 +14,9 @@
 // develops only when the MAIN loop reads back what the agent wrote, so a Director that
 // only reads reports is held to the same rule as a model that says done.
 
-import type { Claim, Classified, Ledger, Touch, TurnStat, Write } from '../types'
+import type { Claim, Classified, ContentMark, Ledger, Touch, TurnStat, Write } from '../types'
 import { ALL_FILES, covers, isUnder, namedTargets } from './classify'
+import { verdict } from './content'
 
 export {
   classify,
@@ -50,6 +51,10 @@ export type CallRecord = {
   classified: Classified
   subagent?: boolean
   agentId?: string
+  /** 1.15: each write's content mark, by index (content.ts writeMarks); absent, presence develops it. */
+  marks?: ReadonlyArray<ContentMark | undefined>
+  /** 1.15: the call's output as kept (head and tail), which a marked write's read-back must show. */
+  output?: string
 }
 export type TurnRecord = { turnId: string; at: number; answer: string; id: string }
 /** A subagent's final report: its own `turn.complete` (1.1). */
@@ -63,8 +68,18 @@ export function emptyLedger(): Ledger {
 
 // ---------------------------------------------------------------- calls
 
-function witnessBy(w: Write, reads: Classified['reads']): Write {
-  return w.witnessed || !reads.some((r) => covers(r, w)) ? w : { ...w, witnessed: true }
+/**
+ * A write after one call's reads: witnessed when a covering read shows its new text
+ * (or it has no mark); contradicted when a covering read shows only its old text.
+ */
+function witnessBy(w: Write, reads: Classified['reads'], output: string | undefined): Write {
+  if (w.witnessed) return w
+  const said = reads.filter((r) => covers(r, w)).map((r) => verdict(r, output, w.mark))
+  if (said.includes('shown')) {
+    const { contradicted: _, ...rest } = w
+    return { ...rest, witnessed: true }
+  }
+  return said.includes('contradicted') && w.contradicted !== true ? { ...w, contradicted: true } : w
 }
 
 /**
@@ -103,12 +118,12 @@ export function readsName(read: Touch, name: Touch): boolean {
  * dropped write never is); resting on none, once one target the report names is
  * read; naming none, it stays pale.
  */
-function readBack(claims: Claim[], reads: Classified['reads'], writes: Write[]): Claim[] {
+function readBack(claims: Claim[], reads: Classified['reads'], writes: Write[], output: string | undefined): Claim[] {
   if (reads.length === 0) return claims
   const byId = new Map(writes.map((w) => [w.id, w]))
   const covered = (id: string): boolean => {
     const w = byId.get(id)
-    return w !== undefined && reads.some((r) => covers(r, w))
+    return w !== undefined && reads.some((r) => covers(r, w) && verdict(r, output, w.mark) === 'shown')
   }
   return claims.map((c) => {
     if (c.agentId === undefined || c.state !== 'pale') return c
@@ -133,31 +148,43 @@ function countAgent(agents: Ledger['agents'], agentId: string): Record<string, n
   return { ...all, [agentId]: (all[agentId] ?? 0) + 1 }
 }
 
+/** A write's own call read it back: the read is the call's, so a text-showing one stands in. */
+function selfVerdict(mark: ContentMark | undefined, output: string | undefined): 'shown' | 'contradicted' | 'silent' {
+  return verdict({ kind: 'file', target: '' }, output, mark)
+}
+
 /** Record one tool call: add its writes, witness earlier writes its reads cover, develop claims. */
 export function recordCall(ledger: Ledger, rec: CallRecord): Ledger {
   const sub = rec.subagent === true || rec.agentId !== undefined
   // A subagent's unknown call is never an unwitnessable write: nothing could clear it.
   const writes = sub ? rec.classified.writes.filter((w) => w.kind !== 'other') : rec.classified.writes
   const reads = sub ? [] : rec.classified.reads
-  const prior = ledger.writes.map((w) => witnessBy(w, reads))
+  const prior = ledger.writes.map((w) => witnessBy(w, reads, rec.output))
   // An agent's write still rides the main turn's id; it is attributed, so its report can claim it.
   const by = rec.agentId === undefined ? {} : { agentId: rec.agentId }
-  const added = writes.map(
-    (w, i): Write => ({
+  // `writes` may be filtered for a subagent, so a mark is found by the write itself, not its index.
+  const markOf = (w: (typeof writes)[number]): ContentMark | undefined => rec.marks?.[rec.classified.writes.indexOf(w)]
+  const added = writes.map((w, i): Write => {
+    const mark = markOf(w)
+    // A write read back in its own call (sed -i ...; grep ...) counts only when that output shows the new text.
+    const self = !sub && w.selfWitnessed ? selfVerdict(mark, rec.output) : 'silent'
+    return {
       kind: w.kind,
       target: w.target,
       id: rec.ids[i] ?? `${rec.turnId}#${rec.at}#${i}`,
       turnId: rec.turnId,
       at: rec.at,
-      witnessed: !sub && w.selfWitnessed,
+      witnessed: self === 'shown',
       ...by,
-    }),
-  )
+      ...(mark === undefined ? {} : { mark }),
+      ...(self === 'contradicted' ? { contradicted: true } : {}),
+    }
+  })
   const all = [...prior, ...added]
   const agents = rec.agentId === undefined ? ledger.agents : countAgent(ledger.agents, rec.agentId)
   return bound({
     writes: all,
-    claims: readBack(develop(ledger.claims, all), reads, all),
+    claims: readBack(develop(ledger.claims, all), reads, all, rec.output),
     turns: sub ? ledger.turns : bumpTurn(ledger.turns, rec.turnId, reads.length, writes.length),
     ...(agents === undefined ? {} : { agents }),
   })
@@ -337,12 +364,24 @@ export type AskLink = { claimId: string | null; state: string }
 export function developByAsks(ledger: Ledger, asks: readonly AskLink[]): Ledger {
   const claims = ledger.claims.map((c) => {
     if (c.state !== 'pale') return c
+    // A contradicted claim never develops through its asks (1.15.1): an ask witnessed by
+    // another read-back does not answer a read that showed the old text.
+    if (isContradicted(c, ledger.writes)) return c
     const matched = asks.filter((a) => a.claimId === c.id)
     return matched.length > 0 && matched.every((a) => a.state === 'witnessed')
       ? { ...c, state: 'developed' as const }
       : c
   })
   return claims.every((c, i) => c === ledger.claims[i]) ? ledger : { ...ledger, claims }
+}
+
+/**
+ * A claim one of whose writes a read contradicted (1.15): the read-back showed the old
+ * text, not the new. Still pale, and counted as pale; the print and the pane say so.
+ */
+export function isContradicted(claim: Pick<Claim, 'writeIds'>, writes: readonly Write[]): boolean {
+  const ids = new Set(claim.writeIds)
+  return writes.some((w) => w.contradicted === true && ids.has(w.id))
 }
 
 /** Developed claims over all claims; null when there are none. */

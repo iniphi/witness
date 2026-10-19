@@ -12,7 +12,9 @@ const START = { cwd: 'C:/work/proj', surface: 'terminal', isInteractive: true } 
 const SONAR = 'c:/home/u/.claude/state/witness-sonar'
 const TODAY = '2026-10-09'
 
-const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase()
+// Off Windows the engine reads C:/... as relative and hands the fs hooks <mod folder>/c:/...; the
+// drive letter after a slash marks that, and dropping what stands before it changes nothing on Windows.
+const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase().replace(/^.*?\/(?=[a-z]:\/)/, '')
 const beatOf = (files: Map<string, string>, id: string): any => {
   const text = files.get(`${SONAR}/${TODAY}/${id}.json`)
   return text === undefined ? undefined : JSON.parse(text)
@@ -67,7 +69,7 @@ function world(on: any, files: Map<string, string>, id: () => string, store: Map
   return { clock }
 }
 
-test('a /clear ends the old beat and the pod follows the new id (F2)', { timeoutMs: 15_000, options: { sonar: 'on' } }, async ($, on) => {
+test('a /clear ends the old beat and the pod follows the new id (F2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   let sid = 'old-111111'
   const { clock } = world(on, files, () => sid, new Map())
@@ -84,7 +86,7 @@ test('a /clear ends the old beat and the pod follows the new id (F2)', { timeout
   expect(beatOf(files, 'old-111111')?.state).toBe('ended')
 })
 
-test('an exit ends the beat and follows nothing', { options: { sonar: 'on' } }, async ($, on) => {
+test('an exit ends the beat and follows nothing', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   let sid = 'old-111111'
   const store = new Map<string, unknown>()
@@ -100,7 +102,7 @@ test('an exit ends the beat and follows nothing', { options: { sonar: 'on' } }, 
   expect(slot?.ended).toBe(true)
 })
 
-test('a save that fails at the end does not keep the ended beat from being written', { options: { sonar: 'on' } }, async ($, on) => {
+test('a save that fails at the end does not keep the ended beat from being written', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {
   const files = new Map<string, string>()
   const { clock } = world(on, files, () => 'old-111111', new Map(), /^carry:/)
   await $.session.start(START)

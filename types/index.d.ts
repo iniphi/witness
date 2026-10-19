@@ -54,6 +54,13 @@ export type Classified = {
   reads: Touch[]
 }
 
+/**
+ * A write's content mark (1.15): `fresh`, a line of its new text the old text does not hold;
+ * `old`, where known, a line of the old text the new does not hold. Flattened (lower case,
+ * whitespace collapsed), at most 80 characters.
+ */
+export type ContentMark = { fresh: string; old?: string }
+
 export type Write = Touch & {
   id: string
   turnId: string
@@ -61,6 +68,10 @@ export type Write = Touch & {
   witnessed: boolean
   /** Set when a subagent made the write (1.1): it rides the main turn's id, and is attributed here. */
   agentId?: string
+  /** 1.15: a covering read develops this write only when its output shows `mark.fresh`. */
+  mark?: ContentMark
+  /** 1.15: the latest covering read showed `mark.old` and not `mark.fresh`. Cleared when a read shows the new text. */
+  contradicted?: boolean
 }
 
 export type Claim = {
@@ -292,17 +303,32 @@ export type Beat = {
   notion?: PodWrite[]
   /** The tables written lately by a direct statement (not a SELECT-led writer function), at most 20. */
   tables?: PodWrite[]
+  /**
+   * 1.15, the stale-canon ping: the Notion pages this watch READ (bare 32-hex ids), each at its
+   * latest read, newest first, at most 20; no time window, since a page read at /start is the case.
+   */
+  notionRead?: PodWrite[]
 }
 
 /**
  * What one overlap is (1.2, ruled 2026-10-09): `file`, `notion` or `table` when both pods wrote
  * the same thing; `into-theirs` when this pod wrote inside another live pod's repository, and
- * `into-mine` when another pod wrote inside this one's. Absent reads as `file`.
+ * `into-mine` when another pod wrote inside this one's. Absent reads as `file`. 1.15, the stale-canon
+ * ping: `stale-read` when another pod rewrote a Notion page this pod read, after the read;
+ * `stale-theirs` when this pod rewrote a page another pod read. Neither is counted in the band's `!K`.
  */
-export type OverlapKind = 'file' | 'notion' | 'table' | 'into-theirs' | 'into-mine'
+export type OverlapKind = 'file' | 'notion' | 'table' | 'into-theirs' | 'into-mine' | 'stale-read' | 'stale-theirs'
 
 /** A thing this pod and another both touched recently, or a write into another live pod's repository. */
-export type Overlap = { path: string; peer: string; peerName: string; at: number; kind?: OverlapKind }
+export type Overlap = {
+  path: string
+  peer: string
+  peerName: string
+  at: number
+  kind?: OverlapKind
+  /** 1.15, a stale read: when the page was read (`stale-read`: by this pod; `stale-theirs`: by the peer). */
+  readAt?: number
+}
 
 /** A hand between pods (1.2). `typed`: the person typed it (/hand from the composer); else a Claude session wrote it. */
 export type Hand = { id: string; from: string; fromName: string; typed: boolean; text: string; at: number }
@@ -449,6 +475,10 @@ declare module 'claude-code' {
       hold: Hold | null
       /** A write another guard refused (1.4.0), until it lapses or the next prompt. */
       refusal: Refusal | null
+      /** A confirm citation that did not check out (1.13.0), in the refusal's shape, until it lapses or the next prompt. */
+      citation: Refusal | null
+      /** A true collision, one file written by two live pods within five minutes (1.13.0); same shape and life. */
+      collision: Refusal | null
       /** The blush of an irreversible call (1.7), until it lapses. */
       blush: Blush | null
       /** Many more rows than named (1.7), until it lapses or the next prompt. */

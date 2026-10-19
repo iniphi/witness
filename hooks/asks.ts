@@ -1,6 +1,7 @@
 // The asks ledger: Bradley's done/undone tracker. Pure functions over plain data.
 // An ask counts as done only when witnessed; a claimed-but-unwitnessed ask is pale.
 import type { Ask, Ledger } from '../types'
+import { isContradicted } from './witness'
 
 /** `dropped`: a `- [-]` line, a goal the session set aside. */
 export type Goal = { text: string; ticked: boolean; dropped?: boolean }
@@ -485,9 +486,13 @@ export function printSection(asks: Ask[], ledger: Ledger, extra: readonly string
   const carriedItems = listed(live.filter((a) => a.source === 'carried'), ' (carried)')
   const builds = live.filter((a) => a.source === 'build').map((a) => `- ${cleanText(a.text)} (build)`)
   // A subagent's report is labelled as one (1.1): the main session has still to read it back.
+  // A contradicted claim (1.15): a read-back showed the old text, not the new.
   const paleClaims = ledger.claims
     .filter((cl) => cl.state === 'pale')
-    .map((cl) => `- pale ${cl.agentId === undefined ? 'claim' : 'agent claim'}: ${cleanText(cl.text)}`)
+    .map((cl) => {
+      const said = isContradicted(cl, ledger.writes) ? 'contradicted' : 'pale'
+      return `- ${said} ${cl.agentId === undefined ? 'claim' : 'agent claim'}: ${cleanText(cl.text)}`
+    })
   const lines = [
     '## Witness print',
     '',

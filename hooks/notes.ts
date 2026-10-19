@@ -477,9 +477,35 @@ const FILE_HEAD = [
   '# Witness candidates',
   '',
   'Hook and skill candidates the witness companion proposed from friction and repeated',
-  'sequences it saw. Proposals only: nothing here was built. Strike a line once it is ruled.',
+  'sequences it saw. Proposals only: nothing here was built. Strike a line (~~...~~) to dismiss it:',
+  'the next session start reads a struck line as a dismissal of that jewel.',
   '',
 ].join('\n')
+
+// A line `candidateLine` wrote, struck: `- ~~[hook] title - why (evidence: ...)~~ reason`, or the
+// whole line struck, dash and all. Captures the kind and the text after it, up to the closing ~~.
+const STRUCK = /^\s*(?:-\s*~~|~~\s*-)\s*\[(hook|skill)\]\s+(.*?)(?:~~|$)/
+
+/**
+ * The keys of unsettled candidates whose line in the candidates file is struck (1.14.0, ledger
+ * note 1 of jewel-calibration-102_pm: "S110 struck seven jewels ... all seven came back"). A line
+ * is matched by kind and the title exactly as `candidateLine` wrote it, so a struck line whose
+ * title was edited matches nothing. A settled jewel is left alone: a taken one is ruled through
+ * `/jewels built|dismissed`, and a settle is never changed.
+ */
+export function struckKeys(candidates: readonly Candidate[], fileText: string): string[] {
+  const struck: Array<{ kind: string; text: string }> = []
+  for (const line of fileText.split(/\r?\n/)) {
+    const m = STRUCK.exec(line)
+    if (m !== null) struck.push({ kind: m[1]!, text: m[2]!.trim() })
+  }
+  if (struck.length === 0) return []
+  const titled = (text: string, title: string): boolean =>
+    text === title || text.startsWith(`${title} - `) || text.startsWith(`${title} (evidence: `)
+  return unsettled(candidates)
+    .filter(c => c.title.trim() !== '' && struck.some(s => s.kind === c.kind && titled(s.text, c.title.trim())))
+    .map(c => c.key)
+}
 
 /** The running file with this watch's unfiled candidates appended; unchanged when there are none. */
 export function appendCandidates(fileText: string, candidates: readonly Candidate[], o: { date: string; source: string }): string {

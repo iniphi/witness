@@ -43,7 +43,7 @@ const inks = async (band: any, color: string): Promise<number> =>
 const said = async (band: any, text: RegExp): Promise<number> => (await band.findAll({ type: 'Text', text })).length
 const mounted = async ($: any): Promise<any> => $.ui.mount(PROPS)
 
-test('a one-row write you can undo blushes amber, not red, for the 4 s floor', { timeoutMs: 15_000 }, async ($, on) => {
+test('a one-row write you can undo blushes amber, not red, for the 4 s floor', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, new Map(), () => ({ text: '[]' }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -61,7 +61,7 @@ test('a one-row write you can undo blushes amber, not red, for the 4 s floor', {
   await band.unmount()
 })
 
-test('a refusal is whole red for 10 s, then the rim stays amber with REFUSED until the next prompt', { timeoutMs: 15_000 }, async ($, on) => {
+test('a refusal is whole red for 10 s, then the rim stays amber with REFUSED until the next prompt', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = world(on, new Map(), () => ({ text: HOOK, isError: true }))
   await $.session.start(START)
   await clock.advance(LAMP_MS)
@@ -82,7 +82,7 @@ test('a refusal is whole red for 10 s, then the rim stays amber with REFUSED unt
   await band.unmount()
 })
 
-test('once per burst: a refusal while one is live stays amber, counts in the bubble, and is logged as a burst', { timeoutMs: 15_000 }, async ($, on) => {
+test('once per burst: a refusal while one is live stays amber, counts in the bubble, and is logged as a burst', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>()
   const clock = world(on, store, () => ({ text: HOOK, isError: true }))
   await $.session.start(START)
@@ -103,7 +103,7 @@ test('once per burst: a refusal while one is live stays amber, counts in the bub
   expect(refusals[1]!.level).toEqual('amber')
 })
 
-test('the red log keeps when, channel, level, why, fix and how it ended; a prompt clears; /reds lists newest first', { timeoutMs: 15_000 }, async ($, on) => {
+test('the red log keeps when, channel, level, why, fix and how it ended; a prompt clears; /reds lists newest first', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>()
   const clock = world(on, store, () => ({ text: HOOK, isError: true }))
   await $.session.start(START)

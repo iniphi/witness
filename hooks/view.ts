@@ -34,6 +34,10 @@ export type ViewInput = {
   hold: Hold | null
   /** A write another guard refused (1.4.0): red and REFUSED while it is live. Display only. */
   refusal?: Refusal | null
+  /** A confirm citation that did not check out (1.13.0): the refusal's red-then-amber, CITATION FAILED. Display only. */
+  citation?: Refusal | null
+  /** Two live pods wrote one file within five minutes (1.13.0): the refusal's red-then-amber, COLLISION. Display only. */
+  collision?: Refusal | null
   /** Far more rows than named (1.7): the whole creature red and HAEMORRHAGE, like a refusal. Display only. */
   haemorrhage?: Haemorrhage | null
   /** The safelight blush (1.7): part of the shell red for an irreversible call. Yields to every full red. */
@@ -127,7 +131,7 @@ export function liveSpeech(speech: Speech | null, hold: Hold | null, now: number
  * `asks 3/7 ~1 · witnessed 4/5 · HELD`, nothing absent shown as a zero. Trimmed to
  * what Bradley reads at a glance (S162): it rides on the ticket's one line.
  */
-export function statusLine(ledger: Ledger, asks: Ask[], hold: Hold | null, refused = false, bled = false): string {
+export function statusLine(ledger: Ledger, asks: Ask[], hold: Hold | null, refused: boolean | string = false, bled = false): string {
   const claims = ledger.claims.length
   const parts = [`asks ${nm(asks)}`]
   const c = counts(asks)
@@ -135,7 +139,7 @@ export function statusLine(ledger: Ledger, asks: Ask[], hold: Hold | null, refus
   if (c.builds > 0) parts.push(`builds ${c.builds}`)
   if (claims > 0) parts.push(`witnessed ${claims - paleCount(ledger)}/${claims}`)
   if (hold !== null) parts.push('HELD')
-  else if (refused) parts.push('REFUSED')
+  else if (refused) parts.push(typeof refused === 'string' ? refused : 'REFUSED')
   else if (bled) parts.push('HAEMORRHAGE')
   return parts.join(' · ')
 }
@@ -174,10 +178,19 @@ function spriteRows(v: ViewInput, size: Size): string[] {
 export function buildView(v: ViewInput): View {
   const speech = liveSpeech(v.speech, v.hold, v.now)
   // The full red (the hold, a refusal, a haemorrhage, the lamp test) wins over the blush (1.7).
-  const refused = refusalLive(v.refusal, v.now)
+  // A failed citation and a true collision (1.13.0) wear the refusal's red-then-amber exactly.
+  const cited = refusalLive(v.citation, v.now)
+  const collided = refusalLive(v.collision, v.now)
+  const refused = refusalLive(v.refusal, v.now) || cited || collided
   const bled = haemorrhageLive(v.haemorrhage, v.now)
   // A refusal is whole-creature red for its first REFUSAL_RED_MS only; after that the rim stays amber (1.10.0).
-  const safelight = v.hold !== null || refusalRed(v.refusal, v.now) || bled || lampLive(v.lamp, v.now)
+  const safelight =
+    v.hold !== null ||
+    refusalRed(v.refusal, v.now) ||
+    refusalRed(v.citation, v.now) ||
+    refusalRed(v.collision, v.now) ||
+    bled ||
+    lampLive(v.lamp, v.now)
   // One size remains: the full-size companion was removed in 1.3.9.
   const size: Size = 'compact'
   const sprite = spriteRows(v, size)
@@ -227,7 +240,7 @@ export function buildView(v: ViewInput): View {
     blush,
     blushLevel: blushTone,
     costume,
-    status: statusLine(v.ledger, v.asks, v.hold, refused, bled),
+    status: statusLine(v.ledger, v.asks, v.hold, refusalLive(v.refusal, v.now) ? true : cited ? 'CITATION FAILED' : collided ? 'COLLISION' : false, bled),
     speech: box,
     bubble: speech === null ? null : { header: speech.header, text: speech.text },
   }
