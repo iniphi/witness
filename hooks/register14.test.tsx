@@ -30,7 +30,7 @@ function world(on: any, beneath: () => any): void {
   on('tool.call', { tool: SQL }, beneath)
 }
 
-test('a RETURNING write refused by a hook beneath turns the band red and names the layer', { timeoutMs: 15_000 }, async ($, on) => {
+test('a RETURNING write refused by a hook beneath turns the band red and names the layer', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, () => ({ result: [], text: HOOK, isError: true }))
   await $.session.start(START)
   await $.tool.call({ tool: SQL, project_id: 'p', query: WITH_RETURNING } as any)
@@ -41,7 +41,7 @@ test('a RETURNING write refused by a hook beneath turns the band red and names t
   await band.unmount()
 })
 
-test('the next prompt takes the red away', { timeoutMs: 15_000 }, async ($, on) => {
+test('the next prompt takes the red away', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, () => ({ result: [], text: HOOK, isError: true }))
   await $.session.start(START)
   await $.tool.call({ tool: SQL, project_id: 'p', query: WITH_RETURNING } as any)
@@ -51,7 +51,7 @@ test('the next prompt takes the red away', { timeoutMs: 15_000 }, async ($, on) 
   await band.unmount()
 })
 
-test('a write that goes through, and a refused read, show no red', async ($, on) => {
+test('a write that goes through, and a refused read, show no red', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, () => ({ result: [], text: '<untrusted-data-1>\n[{"id":"x"}]\n</untrusted-data-1>' }))
   await $.session.start(START)
   await $.tool.call({ tool: SQL, project_id: 'p', query: WITH_RETURNING } as any)

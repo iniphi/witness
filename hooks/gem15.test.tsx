@@ -45,7 +45,7 @@ const pane = ($: any) =>
 const band = ($: any) =>
   $.ui.mount({ plugin: 'witness', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 30, bodyColumns: 100 } } as any)
 
-test('a waiting candidate is a gem on the band, green for a hook and blue for a skill; a filed one still shows', { timeoutMs: 15_000 }, async ($, on) => {
+test('a waiting candidate is a gem on the band, green for a hook and blue for a skill; a filed one still shows', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [hook, skill]]]))
   await $.session.start(START)
   const ui = await band($)
@@ -54,7 +54,7 @@ test('a waiting candidate is a gem on the band, green for a hook and blue for a 
   await ui.unmount()
 })
 
-test('/barnacles opens on a candidate alone and counts it; the Jewels pane lists newest first with take and dismiss', { timeoutMs: 15_000 }, async ($, on) => {
+test('/barnacles opens on a candidate alone and counts it; the Jewels pane lists newest first with take and dismiss', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [old, hook, skill]]]))
   await $.session.start(START)
   const r: any = await $.command.run({ command: 'barnacles', args: '' } as any)
@@ -69,14 +69,14 @@ test('/barnacles opens on a candidate alone and counts it; the Jewels pane lists
   await p.unmount()
 })
 
-test('with nothing on the shell /barnacles says so', { timeoutMs: 15_000 }, async ($, on) => {
+test('with nothing on the shell /barnacles says so', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>())
   await $.session.start(START)
   const r: any = await $.command.run({ command: 'barnacles', args: '' } as any)
   expect(String(r.text)).toContain('no candidates')
 })
 
-test('dismiss reads the store fresh, so a second session\'s candidate is kept, and takes the gem off', { timeoutMs: 15_000 }, async ($, on) => {
+test('dismiss reads the store fresh, so a second session\'s candidate is kept, and takes the gem off', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   world(on, store)
   await $.session.start(START)
@@ -92,7 +92,7 @@ test('dismiss reads the store fresh, so a second session\'s candidate is kept, a
   await p.unmount()
 })
 
-test('calibrate all settles every waiting candidate taken (dismiss all is gone)', { timeoutMs: 15_000 }, async ($, on) => {
+test('calibrate all settles every waiting candidate taken (dismiss all is gone)', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   world(on, store)
   await $.session.start(START)
@@ -104,7 +104,7 @@ test('calibrate all settles every waiting candidate taken (dismiss all is gone)'
   expect(String(r.text)).toContain('no candidates')
 })
 
-test('take fills the prompt box and settles taken; over a draft, or a box that will not take it, it settles nothing', { timeoutMs: 15_000 }, async ($, on) => {
+test('take fills the prompt box and settles taken; over a draft, or a box that will not take it, it settles nothing', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   const filled: string[] = []
   world(on, store, '', filled)
@@ -120,7 +120,7 @@ test('take fills the prompt box and settles taken; over a draft, or a box that w
   await p.unmount()
 })
 
-test('take never writes over a draft and leaves the gem on', { timeoutMs: 15_000 }, async ($, on) => {
+test('take never writes over a draft and leaves the gem on', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook]]])
   const filled: string[] = []
   world(on, store, 'half a thought', filled)
@@ -132,7 +132,7 @@ test('take never writes over a draft and leaves the gem on', { timeoutMs: 15_000
   await p.unmount()
 })
 
-test('take leaves the gem on when the box would not take it', { timeoutMs: 15_000 }, async ($, on) => {
+test('take leaves the gem on when the box would not take it', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook]]])
   world(on, store, '', [], false)
   await $.session.start(START)

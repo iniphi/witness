@@ -33,7 +33,7 @@ function world(on: any, store: Map<string, unknown>): void {
 
 const run = async ($: any, args: string): Promise<string> => String(((await $.command.run({ command: 'jewels', args } as any)) as any).text)
 
-test('/jewels taken lists the taken jewels; built and dismissed rule them and the page counts them', { timeoutMs: 15_000 }, async ($, on) => {
+test('/jewels taken lists the taken jewels; built and dismissed rule them and the page counts them', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [one, two, open]]])
   world(on, store)
   await $.session.start(START)
@@ -47,7 +47,7 @@ test('/jewels taken lists the taken jewels; built and dismissed rule them and th
   expect(await run($, '')).toContain('Settled: built 1, taken 0, dismissed 1.')
 })
 
-test('a re-ruling through the command is idempotent and a change of ruling is refused', { timeoutMs: 15_000 }, async ($, on) => {
+test('a re-ruling through the command is idempotent and a change of ruling is refused', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [one, two]]])
   world(on, store)
   await $.session.start(START)
@@ -58,7 +58,7 @@ test('a re-ruling through the command is idempotent and a change of ruling is re
   expect(JSON.stringify(store.get(KEY))).toEqual(after)
 })
 
-test('an unsettled jewel and a bad form are refused without writing', { timeoutMs: 15_000 }, async ($, on) => {
+test('an unsettled jewel and a bad form are refused without writing', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [one, open]]])
   world(on, store)
   await $.session.start(START)

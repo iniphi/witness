@@ -23,6 +23,7 @@ import type {
   OpenFailure,
   Overlap,
   PodState,
+  PodWrite,
   RepairPair,
   SonarView,
   Spoken,
@@ -100,8 +101,10 @@ import {
   inputText,
   observe,
   parseItems,
+  trimResult,
   unprovedNote,
 } from './evidence'
+import { writeMarks } from './content'
 import {
   CANDIDATE_MIN_NEW_CALLS,
   HEADS_UP,
@@ -124,6 +127,7 @@ import {
   scriptSummary,
   settleCandidatesIn,
   shouldScan,
+  struckKeys,
   sessionTag,
   tagFriction,
   takePrompt,
@@ -179,6 +183,7 @@ import { calibrateAllText, jewelsList, jewelsPointer, jewelsText, JEWELS_TITLE }
 import { jewelsTree } from './jewelspane'
 import { parseRuling, ruleIn, rulingText } from './ruling'
 import { addPairs, asPairs, pairCandidates, pairsSection } from './immunity'
+import { estateCandidates } from './estate'
 import {
   TREATED_DESCRIPTION,
   TREATED_SCHEMA,
@@ -224,9 +229,11 @@ import {
   touchesSonar,
   unreadHand,
 } from './sonar'
-import { bandPods, newcomerText, overlapText, podRows } from './podview'
-import { intrusions, recentTargets, storeOverlaps } from './territory'
+import { bandPods, isCounted, newcomerText, overlapText, podRows } from './podview'
+import { intrusions, noteReads, recentTargets, staleReads, storeOverlaps } from './territory'
 import { needsHold, withReturning } from './sql'
+import { citationFailure, citationNotice, citationSignal, collisionKey, collisionNotice, collisionSignal, trueCollisions } from './signals'
+import type { Signal } from './signals'
 import {
   HELPER_TIMEOUT_MS,
   SIDE_PASS,
@@ -262,7 +269,7 @@ import type { Refusal } from './refusal'
 import { EYE_ROW, HOLD_TEXT, buildView } from './view'
 import { dismiss, dismissable, enqueue, remove, settle, showing, step } from './notices'
 import { landedRows, parseRows, parseWatch, watchHeader, watchText } from './watch'
-import { claimLabel, classify, developByAsks, recordAgentTurn, recordCall, recordTurn } from './witness'
+import { claimLabel, classify, developByAsks, isContradicted, recordAgentTurn, recordCall, recordTurn } from './witness'
 
 const PANE = 'witness-undone'
 const BARNACLES_PANE = 'witness-barnacles'
@@ -322,6 +329,9 @@ const noticesAtom = atom({ plugin: 'witness', key: 'notices' } as const, { items
 const holdAtom = atom({ plugin: 'witness', key: 'hold' } as const, null as Hold | null)
 // A write refused beneath the witness (1.4.0): the band's red and its bubble, until it lapses or the next prompt.
 const refusalAtom = atom({ plugin: 'witness', key: 'refusal' } as const, null as Refusal | null)
+// 1.13.0: a confirm citation that did not check out, and a true collision; each the refusal's red-then-amber.
+const citationAtom = atom({ plugin: 'witness', key: 'citation' } as const, null as Signal | null)
+const collisionAtom = atom({ plugin: 'witness', key: 'collision' } as const, null as Signal | null)
 // The safelight blush (1.7): part of the shell red for an irreversible call, by who can undo it.
 const blushAtom = atom({ plugin: 'witness', key: 'blush' } as const, null as Blush | null)
 // Far more rows than the statement named (1.7): the whole creature red, until it lapses or the next prompt.
@@ -412,6 +422,10 @@ type Session = {
   /** Pods in this repo already announced, and the overlaps already said: each said once. */
   noticedPods: string[]
   podOverlaps: Overlap[]
+  /** True collisions already announced (1.13.0): each (path, peer) said once. */
+  podCollisions: Overlap[]
+  /** The Notion pages this watch read, each at its latest read (1.15, the stale-canon ping). */
+  notionReads: PodWrite[]
   /** Hands already taken (by message or by file): each taken once. */
   handsSeen: string[]
   /** A sonar sweep is running; the tick must not start a second. */
@@ -463,6 +477,8 @@ let s: Session = {
   podState: 'idle',
   noticedPods: [],
   podOverlaps: [],
+  podCollisions: [],
+  notionReads: [],
   handsSeen: [],
   sweeping: false,
   fenceDir: null,
@@ -935,7 +951,7 @@ async function followId($: any): Promise<void> {
     await writeBeat($, now).catch(() => undefined)
     await $.store.delete(carrySlotKey(s.key, was)).catch(() => undefined)
   }
-  setSession({ sessionId: id, podState: state, noticedPods: [], podOverlaps: [], podsShown: [] })
+  setSession({ sessionId: id, podState: state, noticedPods: [], podOverlaps: [], podCollisions: [], podsShown: [] })
   await takeOwn($, now).catch(() => undefined)
   await writeBeat($, now).catch(() => undefined)
   // The ticket read at the start may not be the one the band now reads; read it again now.
@@ -986,8 +1002,27 @@ async function retireStraySlots($: any, now: number): Promise<void> {
   for (const x of strays) await $.store.delete(x.key).catch(() => undefined)
 }
 
+/**
+ * Struck lines in the candidates file are dismissals (1.14.0). The file invites a strike once a
+ * jewel is ruled, and a close's triage struck seven in 102_pm that the store never heard of, so
+ * they came back to be graded again. Each unsettled jewel whose line is struck is settled
+ * dismissed, through the same merge by key as a dismiss in the pane. Read from where
+ * `fileCandidates` writes; idempotent, since a settled jewel is never struck again.
+ */
+async function settleStruck($: any, now: number): Promise<void> {
+  const path = await candidatesFile($)
+  if ((await $.fs.exists(path)) !== true) return
+  const text: unknown = await $.fs.read(path)
+  if (typeof text !== 'string') return
+  const stored = await $.store.get(storeKeys(s.key).candidates)
+  const list = Array.isArray(stored) ? (stored as Candidate[]) : []
+  const keys = struckKeys(list, text)
+  if (keys.length > 0) await persistCandidates($, settleCandidatesIn(list, keys, 'dismissed', now))
+}
+
 async function loadStored($: any, now: number): Promise<void> {
   await retireStraySlots($, now).catch(() => undefined)
+  await settleStruck($, now).catch(() => undefined)
   const keys = storeKeys(s.key)
   // Only ended sessions' leftovers (1.2): a live session's undone asks stay its own.
   const carried = await takeCarried($, now)
@@ -1147,14 +1182,19 @@ async function readCovered($: any): Promise<{ scripts: ScriptNote[]; headings: H
   return { scripts, headings }
 }
 
+/** The running candidates file: reports/ under the session folder when it has one, else .claude/. */
+async function candidatesFile($: any): Promise<string> {
+  const root = s.cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  return candidatesPath(s.cwd, (await $.fs.exists(`${root}/reports`)) === true)
+}
+
 /** Appends this watch's unfiled candidates to the running file, then marks them filed. */
 async function fileCandidates($: any, now: number, source: string): Promise<void> {
   // Read fresh (1.7.1): what another pod filed is not filed twice, and its settles are kept.
   const candidates: Candidate[] = await freshCandidates($)
   const unfiled = candidates.filter(c => !c.filed)
   if (unfiled.length === 0) return
-  const root = s.cwd.replace(/\\/g, '/').replace(/\/+$/, '')
-  const path = candidatesPath(s.cwd, await $.fs.exists(`${root}/reports`))
+  const path = await candidatesFile($)
   const before: string = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
   const date = new Date(now).toISOString().slice(0, 10)
   await $.fs.write(path, appendCandidates(before, candidates, { date, source }))
@@ -1411,8 +1451,29 @@ async function keepPairs($: any, fresh: readonly RepairPair[], at: number): Prom
   await update($, repairsAtom, () => next)
   const existing: Candidate[] = await freshCandidates($)
   const minted = pairCandidates(next, existing, at)
-  if (minted.length === 0) return
-  await persistCandidates($, mergeCandidates(existing, minted))
+  const estate = await estateMinted($, next, [...existing, ...minted], at).catch(() => [])
+  if (minted.length === 0 && estate.length === 0) return
+  await persistCandidates($, mergeCandidates(existing, [...minted, ...estate]))
+}
+
+/**
+ * Estate-wide memory (1.15): every project's repair pairs, read from the one store, this
+ * project's as just kept. An epitope cured in two or more projects becomes a managed-settings
+ * hook candidate here, unless some project's slot already holds it.
+ */
+async function estateMinted($: any, mine: readonly RepairPair[], existing: readonly Candidate[], at: number): Promise<Candidate[]> {
+  const all: string[] = await $.store.keys().catch(() => [])
+  const own = storeKeys(s.key)
+  const slots: Record<string, RepairPair[]> = { [s.key]: [...mine] }
+  const elsewhere: Candidate[] = [...existing]
+  for (const k of all) {
+    if (k.startsWith('repairs:') && k !== own.repairs) slots[k.slice('repairs:'.length)] = asPairs(await $.store.get(k).catch(() => null))
+    else if (k.startsWith('candidates:') && k !== own.candidates) {
+      const stored = await $.store.get(k).catch(() => null)
+      if (Array.isArray(stored)) elsewhere.push(...(stored as Candidate[]).filter(c => typeof c?.key === 'string'))
+    }
+  }
+  return estateCandidates(slots, elsewhere, at)
 }
 
 /** End of watch: the print into the open session log, the undone carried forward. */
@@ -1432,10 +1493,6 @@ async function writePrint($: any): Promise<Printed> {
   await saveCarry($)
   const counted = tally(asks, ledger)
   const log = await openLog($)
-  if (log === null) {
-    const summary = `No open session log from this session; the undone were kept for the next watch (${counted}).`
-    return { summary, print: printSection(asks, ledger, safelightExtra()), path: null }
-  }
   await scanCandidates($, now, true).catch(() => undefined)
   const spoken: Spoken[] = await read($, spokenAtom)
   const candidates: Candidate[] = await read($, candidatesAtom)
@@ -1449,6 +1506,12 @@ async function writePrint($: any): Promise<Printed> {
     ...safelightExtra(),
   ]
   const print = printSection(asks, ledger, extra)
+  // No open log (none kept, or one /close has yet to write): the same print goes on the
+  // prompt, notes and all. Until 1.14.1 it carried the asks alone (2026-10-18).
+  if (log === null) {
+    const summary = `No open session log from this session; the undone were kept for the next watch (${counted}).`
+    return { summary, print, path: null }
+  }
   await $.fs.write(log.path, withPrint(log.text, print))
   const name = log.path.split('/').pop() ?? log.path
   const filed = await fileCandidates($, now, name).then(() => '', () => ' The candidates file could not be written.')
@@ -1493,6 +1556,8 @@ async function confirm($: any, input: unknown): Promise<string> {
   await update($, asksAtom, () => asks)
   await developFromAsks($)
   await saveCarry($)
+  const failure = citationFailure(verdicts)
+  if (failure !== null) await noteSignal($, 'citation', now, id => citationSignal(failure, now, id, REFUSAL_MS))
   const won = verdicts.filter(v => v.ok && v.reason === 'witnessed').length
   if (won > 0) await say($, 'WITNESSED', `${won} ask${won === 1 ? '' : 's'} done: a read-back proved it.`, false, now + 30_000)
   return confirmReport(verdicts, asks, s.config.closeCommands[0])
@@ -1590,6 +1655,7 @@ async function writeBeat($: any, now: number): Promise<void> {
     writes: recentWrites(ledger.writes, now),
     notion: recentTargets(ledger.writes, now, 'notion'),
     tables: recentTargets(ledger.writes, now, 'sql'),
+    notionRead: s.notionReads,
   })
   await $.fs.write(beatPath(s.sonarDir, now, s.sessionId), beatFile(beat))
 }
@@ -1632,15 +1698,31 @@ async function sonarTick($: any): Promise<void> {
       ...overlaps({ mine, myRoot: s.root, pods, home: s.home, now }),
       ...storeOverlaps({ notion: recentTargets(ledger.writes, now, 'notion'), tables: recentTargets(ledger.writes, now, 'sql'), pods, now }),
       ...intrusions({ mine, myRoot: s.root, pods, now }),
+      // A page this pod read that another rewrote since, or the other way round (1.15).
+      ...staleReads({ reads: s.notionReads, notion: recentTargets(ledger.writes, now, 'notion'), pods }),
     ]
     const fresh = freshOverlaps(s.podOverlaps, found)
+    // A true collision (1.13.0): the same file, both pods inside five minutes; said once per (path, peer).
+    const hot = trueCollisions({ mine, myRoot: s.root, pods, home: s.home, now })
+    const freshHot = freshOverlaps(s.podCollisions, hot.map(collisionKey))
     const arrived = newcomers(s.noticedPods, pods, s.key)
-    setSession({ podOverlaps: found, noticedPods: [...s.noticedPods, ...arrived.map(p => p.sessionId)] })
+    setSession({ podOverlaps: found, podCollisions: hot.map(collisionKey), noticedPods: [...s.noticedPods, ...arrived.map(p => p.sessionId)] })
     await update($, sonarAtom, v => ({ ...v, pods, overlaps: found, at: now }))
+    // A true collision is said first, so the bubble pages to the red event before the amber ones.
+    for (const c of hot.filter(h => freshHot.some(f => f.path === h.path && f.peer === h.peer))) {
+      await noteSignal($, 'collision', now, id => collisionSignal(c, now, id, REFUSAL_MS))
+    }
     for (const pod of arrived) await say($, 'SONAR', newcomerText(pod), false, now + SPEAK_MS)
-    if (fresh.length > 0) {
-      $.ui.toast(`Overlap: ${overlapText(fresh[0]!)}`)
-      await say($, 'OVERLAP', fresh.map(overlapText).join('; '), false, now + SPEAK_MS)
+    // A stale read (1.15) is said under its own word, and never counted in the band's !K.
+    const shared = fresh.filter(isCounted)
+    const stale = fresh.filter(o => !isCounted(o))
+    if (shared.length > 0) {
+      $.ui.toast(`Overlap: ${overlapText(shared[0]!, now)}`)
+      await say($, 'OVERLAP', shared.map(o => overlapText(o, now)).join('; '), false, now + SPEAK_MS)
+    }
+    if (stale.length > 0) {
+      $.ui.toast(`Stale: ${overlapText(stale[0]!, now)}`)
+      await say($, 'STALE', stale.map(o => overlapText(o, now)).join('; '), false, now + SPEAK_MS)
     }
     await takeHandFiles($)
     await fillWaiting($, null)
@@ -1773,7 +1855,7 @@ async function followClear($: any): Promise<void> {
   const id: unknown = await $.session.id().catch(() => s.sessionId)
   if (typeof id !== 'string' || id === '' || id === s.sessionId) return
   const now = await $.clock.now()
-  setSession({ sessionId: id, startedAt: now, podState: 'idle', noticedPods: [], podOverlaps: [], podsShown: [] })
+  setSession({ sessionId: id, startedAt: now, podState: 'idle', noticedPods: [], podOverlaps: [], podCollisions: [], podsShown: [] })
   await writeBeat($, now)
 }
 
@@ -1866,9 +1948,15 @@ async function recordRun($: any, e: any, ran: any): Promise<void> {
   const subagent = agentId !== undefined
   // An agent's writes ride the main turn's id, attributed to the agent so its report can claim them (1.1).
   const by = subagent ? { agentId: String(agentId) } : {}
-  await update($, ledgerAtom, l => recordCall(l, { turnId, at: now, ids, classified, subagent, ...by }))
+  // 1.15: a marked write develops only on a read whose output shows its new text.
+  const marks = writeMarks(String(tool), input, classified.writes)
+  const output = trimResult(resultText)
+  await update($, ledgerAtom, l => recordCall(l, { turnId, at: now, ids, classified, subagent, ...by, marks, output }))
   const ledger = await read($, ledgerAtom)
   await update($, asksAtom, a => resolveStates(a, ledger))
+  // The Notion pages the main loop read, for the stale-canon ping (1.15); an agent's reads are its own.
+  // Only a fetch reads a page as canon: a data-source query names every row it returns.
+  if (!subagent && !isError && /notion-fetch$/i.test(String(tool))) setSession({ notionReads: noteReads(s.notionReads, classified.reads, now) })
   const seen: Observed = {
     toolUseId: String(_id ?? ''),
     tool,
@@ -1942,6 +2030,56 @@ async function noteRefusal($: any, e: any, ran: any): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/**
+ * A failed citation or a true collision (1.13.0): the refusal's pattern. Whole creature red for
+ * REFUSAL_RED_MS from the burst's first event, then the amber rim and the bubble until the next
+ * prompt or REFUSAL_MS; a second while one is live does not flash again, the bubble counts it.
+ * Display only. Never throws.
+ */
+async function noteSignal($: any, channel: 'citation' | 'collision', now: number, make: (id: string) => Signal): Promise<void> {
+  try {
+    const id = `${channel[0]}${now}`
+    const old = await readSignal($, channel)
+    const burst = old !== null && refusalLive(old, now)
+    const folded = foldRefusal(old, make(id), now)
+    const note = channel === 'citation' ? citationNotice(folded) : collisionNotice(folded)
+    // Paged to at once: a red event's bubble must not wait behind an amber one (a sonar sweep queues several).
+    await update($, noticesAtom, q => ({ ...enqueue(old === null ? q : remove(q, old.noticeId), { kind: 'own', header: note.header, text: note.text, full: true, until: folded.until }, id, now), pinned: id }))
+    await update($, spokenAtom, log => noteSpoken(log, { header: note.header, text: note.text, at: now }))
+    await writeSignal($, channel, () => folded)
+    const o = { channel, level: 'red' as const, why: `${note.header}: ${note.text}`, fix: FIX[channel], at: now }
+    if (burst) {
+      await logRedEnded($, { ...o, level: 'amber' }, 'burst')
+    } else {
+      await logRed($, o)
+      const start = folded.at
+      $.clock.after(REFUSAL_RED_MS, () => nudgeSignal($, channel, start))
+    }
+    $.clock.after(REFUSAL_MS, () => lapseSignal($, channel))
+  } catch {}
+}
+
+// The state library reads only atoms it can see spelled out, so each channel names its own.
+const readSignal = ($: any, channel: 'citation' | 'collision'): Promise<Signal | null> =>
+  channel === 'citation' ? read($, citationAtom) : read($, collisionAtom)
+const writeSignal = ($: any, channel: 'citation' | 'collision', fn: (r: Signal | null) => Signal | null): Promise<unknown> =>
+  channel === 'citation' ? update($, citationAtom, fn) : update($, collisionAtom, fn)
+
+async function nudgeSignal($: any, channel: 'citation' | 'collision', start: number): Promise<void> {
+  try {
+    await writeSignal($, channel, (r: Signal | null) => (r !== null && r.at === start ? { ...r } : r))
+  } catch {}
+}
+
+async function lapseSignal($: any, channel: 'citation' | 'collision'): Promise<void> {
+  try {
+    const now = await $.clock.now()
+    const r = await readSignal($, channel)
+    if (r !== null && r.until > now) return
+    await endRed($, channel, 'lapsed', now)
+  } catch {}
 }
 
 /** The whole-creature red gives way to the amber rim: touch the refusal so the band redraws (1.10.0). */
@@ -2161,6 +2299,8 @@ export const register: Register = (on, options) => {
       podState: 'idle',
       noticedPods: [],
       podOverlaps: [],
+      podCollisions: [],
+      notionReads: [],
       podsShown: [],
     })
     // With nothing to look from, the band says `estate: ?` rather than drawing the companion's
@@ -2243,6 +2383,14 @@ export const register: Register = (on, options) => {
       await update($, noticesAtom, q => remove(q, refused.noticeId))
       await update($, refusalAtom, () => null)
       await endRed($, 'refusal', 'cleared', now)
+    }
+    // And the failed citation's and the collision's (1.13.0).
+    for (const channel of ['citation', 'collision'] as const) {
+      const sig = await readSignal($, channel)
+      if (sig === null) continue
+      await update($, noticesAtom, q => remove(q, sig.noticeId))
+      await writeSignal($, channel, () => null)
+      await endRed($, channel, 'cleared', now)
     }
     // So does the haemorrhage's (1.7).
     const bled: Haemorrhage | null = await read($, haemorrhageAtom)
@@ -2411,8 +2559,11 @@ export const register: Register = (on, options) => {
     setSession({ podsShown: view.pods.map(p => p.sessionId) })
     await $.ui.open({ id: PODS_PANE, title: 'Pods' })
     const n = view.pods.length
-    const o = view.overlaps.length
-    return { text: `${n} other live pod${n === 1 ? '' : 's'}${o > 0 ? `, ${o} overlap${o === 1 ? '' : 's'}` : ''} - the list is open in the Pods pane.` }
+    const o = view.overlaps.filter(isCounted).length
+    // A stale read (1.15) is counted apart: it is not a thing two pods both wrote.
+    const st = view.overlaps.length - o
+    const said = `${o > 0 ? `, ${o} overlap${o === 1 ? '' : 's'}` : ''}${st > 0 ? `, ${st} stale read${st === 1 ? '' : 's'}` : ''}`
+    return { text: `${n} other live pod${n === 1 ? '' : 's'}${said} - the list is open in the Pods pane.` }
   })
 
   // /hand <pod> <text>: typed by the person (the composer or the bridge), it may start an idle pod's turn.
@@ -2474,6 +2625,8 @@ export const register: Register = (on, options) => {
       speech: null,
       hold: await read($, holdAtom),
       refusal: await read($, refusalAtom),
+      citation: await read($, citationAtom),
+      collision: await read($, collisionAtom),
       haemorrhage: await read($, haemorrhageAtom),
       blush: await read($, blushAtom),
       lamp: await read($, lampAtom),
@@ -2565,7 +2718,10 @@ export const register: Register = (on, options) => {
     const asks = await read($, asksAtom)
     const ledger = await read($, ledgerAtom)
     // An agent's report is labelled as one (1.1).
-    const pale = ledger.claims.filter(c => c.state === 'pale').map(c => ({ ...c, text: claimLabel(c) }))
+    // A contradicted claim says so (1.15): its read-back showed the old text.
+    const pale = ledger.claims
+      .filter(c => c.state === 'pale')
+      .map(c => ({ ...c, text: `${isContradicted(c, ledger.writes) ? 'contradicted: ' : ''}${claimLabel(c)}` }))
     const onDrop = (id: string) => update($, asksAtom, list => dropAsk(list, id))
     const onTackle = async () => $.ui.toast(await tackle($))
     return paneTree($.ui.resolve(e), e.viewport?.rows ?? 24, paneRows(asks), pale, onDrop, onTackle)
@@ -2614,6 +2770,8 @@ export const register: Register = (on, options) => {
       speech,
       hold: await read($, holdAtom),
       refusal: await read($, refusalAtom),
+      citation: await read($, citationAtom),
+      collision: await read($, collisionAtom),
       haemorrhage: await read($, haemorrhageAtom),
       blush: await read($, blushAtom),
       lamp: await read($, lampAtom),
@@ -2641,7 +2799,7 @@ export const register: Register = (on, options) => {
     }
     // The sonar's part of the one line (1.2): `pods N`, `!K` in warning colour while files overlap.
     const pods: SonarView = await read($, sonarAtom)
-    const sonar = s.sonarDir === null ? null : { text: bandPods(pods.pods, pods.overlaps), warn: pods.overlaps.length > 0 }
+    const sonar = s.sonarDir === null ? null : { text: bandPods(pods.pods, pods.overlaps), warn: pods.overlaps.some(isCounted) }
     // Paged away from the note from beneath, the bubble voices the notice paged to instead.
     const noteShows = !beneath || shown.beneath
     return bandTree($.ui.resolve(e), e.props.bodyColumns, view, below, EYE_ROW[s.body][view.size], ticket, footer, sonar, noteShows)

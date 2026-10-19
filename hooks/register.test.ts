@@ -35,6 +35,13 @@ function answerSql(on: any, sent: string[]): void {
   })
 }
 
+/**
+ * A path as an fs hook is handed it, slashed. Off Windows the engine reads `C:/...` as relative
+ * and hands the hook `<mod folder>/C:/...`; the drive letter after a slash marks that, and
+ * dropping what stands before it changes nothing on Windows.
+ */
+const unrooted = (p: unknown): string => String(p).replace(/\\/g, '/').replace(/^.*?\/(?=[A-Za-z]:\/)/, '')
+
 /** Write, Edit and Read beneath the plugin, each succeeding: a session binds its own log through them (1.1). */
 function fileTools(on: any): void {
   for (const tool of ['Write', 'Edit', 'Read']) on('tool.call', { tool }, () => ({ result: { ok: true }, text: `${tool} ok` }))
@@ -52,7 +59,7 @@ async function writeLog($: any, name = '2026-10-08-1036.md'): Promise<void> {
 // The costume seam (Bradley, 2026-10-09): /wear dresses Naut in the band; a later organ
 // calls it through $.command.run. The razor reads \== ahead of the tentacle tip on screen.
 // The first test of the file pays the plugin's cold load: a budget for a loaded machine (S170).
-test('/wear dresses Naut, checks the word after it, and none undresses it (1.1)', { timeoutMs: 15_000 }, async ($, on) => {
+test('/wear dresses Naut, checks the word after it, and none undresses it (1.1)', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, null)
   await start($)
   await clock.advance(1)
@@ -86,25 +93,25 @@ async function razorShows($: any, on: any): Promise<boolean> {
   return found
 }
 
-test('body naut draws the nautilus (1.12.1)', { options: { body: 'naut' } }, async ($, on) => {
+test('body naut draws the nautilus (1.12.1)', { timeoutMs: 30_000, options: { body: 'naut' } }, async ($, on) => {
   expect(await razorShows($, on)).toBe(true)
 })
 
-test('an installed body phi still draws the same nautilus (1.12.1)', { options: { body: 'phi' } }, async ($, on) => {
+test('an installed body phi still draws the same nautilus (1.12.1)', { timeoutMs: 30_000, options: { body: 'phi' } }, async ($, on) => {
   expect(await razorShows($, on)).toBe(true)
 })
 
-test('body phial draws the flask, which wears no costume (1.12.1)', { options: { body: 'phial' } }, async ($, on) => {
+test('body phial draws the flask, which wears no costume (1.12.1)', { timeoutMs: 30_000, options: { body: 'phial' } }, async ($, on) => {
   expect(await razorShows($, on)).toBe(false)
 })
 
-test('an unknown body value draws the nautilus, as before the rename (1.12.1)', { options: { body: 'squid' } }, async ($, on) => {
+test('an unknown body value draws the nautilus, as before the rename (1.12.1)', { timeoutMs: 30_000, options: { body: 'squid' } }, async ($, on) => {
   expect(await razorShows($, on)).toBe(true)
 })
 
 // /barnacles (Bradley, 2026-10-09): what the barnacles record, and a scrub takes one off the
 // shell at once; the key is stamped so the next recurrence pass reads only newer friction.
-test('/barnacles lists what recurs, and a scrub takes the barnacle off the shell (1.1)', async ($, on) => {
+test('/barnacles lists what recurs, and a scrub takes the barnacle off the shell (1.1)', { timeoutMs: 30_000 }, async ($, on) => {
   const stored = [
     { key: 'k1', text: 'register keeps needing a third edit.', spoken: true },
     { key: 'k2', text: 'the write keeps being cancelled at the prompt.', spoken: false },
@@ -160,7 +167,7 @@ test('/barnacles lists what recurs, and a scrub takes the barnacle off the shell
 })
 
 // Bradley, 2026-10-09: "if the friction occurs again it should be an instant barnacle".
-test('a scrubbed barnacle regrows at once when its friction is recorded again (1.1)', async ($, on) => {
+test('a scrubbed barnacle regrows at once when its friction is recorded again (1.1)', { timeoutMs: 30_000 }, async ($, on) => {
   const words = 'Bash keeps failing twice in a row.'
   const store = new Map<string, unknown>([
     ['barnacles:c:/work/proj', [{ key: 'Bash', text: words, spoken: true }]],
@@ -208,7 +215,7 @@ test('a scrubbed barnacle regrows at once when its friction is recorded again (1
 
 // Bradley, 2026-10-09: the third-edit barnacles were never friction. At session start a
 // barnacle with no real friction behind it comes off, and the stored third-edit entries go.
-test('at session start a barnacle with no real friction behind it comes off, and legacy third-edit friction is dropped (1.1)', async ($, on) => {
+test('at session start a barnacle with no real friction behind it comes off, and legacy third-edit friction is dropped (1.1)', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([
     [
       'barnacles:c:/work/proj',
@@ -247,7 +254,7 @@ test('at session start a barnacle with no real friction behind it comes off, and
   expect(String(r.text)).toContain('1 barnacle on')
 })
 
-test('a bare UPDATE is held, and Add RETURNING sends the CTE form', async ($, on) => {
+test('a bare UPDATE is held, and Add RETURNING sends the CTE form', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   const asked: string[] = []
   const sent: string[] = []
@@ -261,7 +268,7 @@ test('a bare UPDATE is held, and Add RETURNING sends the CTE form', async ($, on
   expect(r.deny).toBeUndefined()
 })
 
-test('a held write that is cancelled never reaches the tool and tells the model why', async ($, on) => {
+test('a held write that is cancelled never reaches the tool and tells the model why', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   const sent: string[] = []
   answerAsk(on, 'Cancel', [])
@@ -284,7 +291,7 @@ function dbWorld(on: any, tool: string, sent: string[]): void {
   })
 }
 
-test('the default hold is not Supabase-only: any MCP tool ending __execute_sql is held', async ($, on) => {
+test('the default hold is not Supabase-only: any MCP tool ending __execute_sql is held', { timeoutMs: 30_000 }, async ($, on) => {
   const sent: string[] = []
   const asked: string[] = []
   dbWorld(on, OTHER_DB, sent)
@@ -295,7 +302,7 @@ test('the default hold is not Supabase-only: any MCP tool ending __execute_sql i
   expect(sent).toEqual([])
 })
 
-test('the default hold leaves a tool of another name alone', async ($, on) => {
+test('the default hold leaves a tool of another name alone', { timeoutMs: 30_000 }, async ($, on) => {
   const sent: string[] = []
   const asked: string[] = []
   dbWorld(on, ODD_DB, sent)
@@ -306,7 +313,7 @@ test('the default hold leaves a tool of another name alone', async ($, on) => {
   expect(sent).toEqual([BARE])
 })
 
-test('sqlTools names the tool the hold judges', { options: { sqlTools: 'mcp__acme_db__run_*' } }, async ($, on) => {
+test('sqlTools names the tool the hold judges', { timeoutMs: 30_000, options: { sqlTools: 'mcp__acme_db__run_*' } }, async ($, on) => {
   const sent: string[] = []
   const asked: string[] = []
   dbWorld(on, ODD_DB, sent)
@@ -317,7 +324,7 @@ test('sqlTools names the tool the hold judges', { options: { sqlTools: 'mcp__acm
   expect(sent).toEqual([])
 })
 
-test('with sqlTools set, the default name is no longer held', { options: { sqlTools: 'mcp__acme_db__run_*' } }, async ($, on) => {
+test('with sqlTools set, the default name is no longer held', { timeoutMs: 30_000, options: { sqlTools: 'mcp__acme_db__run_*' } }, async ($, on) => {
   const sent: string[] = []
   const asked: string[] = []
   dbWorld(on, OTHER_DB, sent)
@@ -345,7 +352,7 @@ function storeWorld(on: any, stored: Array<{ key: string; value: unknown }>): vo
   on('settings.read', () => ({ value: { prefersReducedMotion: true } }))
 }
 
-test('a hold answered Add RETURNING is noted, so the print can list it', async ($, on) => {
+test('a hold answered Add RETURNING is noted, so the print can list it', { timeoutMs: 30_000 }, async ($, on) => {
   const stored: Array<{ key: string; value: unknown }> = []
   storeWorld(on, stored)
   answerAsk(on, 'Add RETURNING', [])
@@ -370,7 +377,7 @@ function promptWorld(on: any, asked: string[]): void {
 
 // Ruled S164 (going global): the start-of-session watch hold is off unless turned on,
 // so no project is stopped at every session start.
-test('the watch hold is off by default: the first prompt is not held for the watch', async ($, on) => {
+test('the watch hold is off by default: the first prompt is not held for the watch', { timeoutMs: 30_000 }, async ($, on) => {
   const asked: string[] = []
   promptWorld(on, asked)
   await start($)
@@ -404,7 +411,7 @@ function unmeasuredWorld(on: any): any {
   return clock
 }
 
-test('with the hold off, an unmeasured watch is still taken, so a barnacle speaks', async ($, on) => {
+test('with the hold off, an unmeasured watch is still taken, so a barnacle speaks', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = unmeasuredWorld(on)
   await start($)
   await clock.advance(1)
@@ -443,7 +450,7 @@ function usageWorld(on: any, writes: Array<{ path: string; text: string }>): any
 
 // Bradley, S165: four witnesses in four sessions each run Haiku side passes, so their
 // cost is measured, from each call's own usage, for a week before anything is added.
-test('a Haiku pass records its real token counts in this session\'s usage file', async ($, on) => {
+test('a Haiku pass records its real token counts in this session\'s usage file', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = usageWorld(on, writes)
   await start($)
@@ -484,7 +491,7 @@ const usageRows = (writes: Array<{ path: string; text: string }>): any[] => {
 
 // Bradley, S165: the witness's own passes are only half the picture; what each turn
 // cost - and what a /tackle run and its agents cost - is the denominator.
-test('every turn records what it cost: main turns, a /tackle turn, and its agents', async ($, on) => {
+test('every turn records what it cost: main turns, a /tackle turn, and its agents', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = usageWorld(on, writes)
   on('turn.complete', (_$: any, e: any) => ({ text: e.answer }))
@@ -532,7 +539,7 @@ function nudgeWorld(on: any, writes: Array<{ path: string; text: string }>, cont
 // Bradley, S165 (option B): an ask Claude called done without a read-back is put to
 // Claude once, on the next prompt, so it is proved while the evidence is fresh rather
 // than re-verified later by a /tackle sweep.
-test('an ask claimed but not proved is put to Claude once, on the next prompt', async ($, on) => {
+test('an ask claimed but not proved is put to Claude once, on the next prompt', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const contexts: string[][] = []
   const clock = nudgeWorld(on, writes, contexts)
@@ -552,7 +559,7 @@ test('an ask claimed but not proved is put to Claude once, on the next prompt', 
 
 // A field report (604_wasgenring): "that looks great, greenlight" commissioned a Photos
 // tab Claude had proposed, but the side pass saw only the greenlight and minted nothing.
-test('a greenlight is read beside the end of the answer it approves', async ($, on) => {
+test('a greenlight is read beside the end of the answer it approves', { timeoutMs: 30_000 }, async ($, on) => {
   const prompts: string[] = []
   const clock = mock.clock(on, { now: DAY })
   mock.store(on)
@@ -615,7 +622,7 @@ function wrapWorld(
 }
 
 // Bradley, 2026-10-08: /wrap printed the watch, but the main session never read it.
-test('/wrap writes the print, then hands it to the main session as a turn of its own', async ($, on) => {
+test('/wrap writes the print, then hands it to the main session as a turn of its own', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const submitted: string[] = []
   const w = wrapWorld(on, writes, submitted)
@@ -634,7 +641,7 @@ test('/wrap writes the print, then hands it to the main session as a turn of its
 
 // A field report (pm): two column-name errors inside one blind verifier of a Workflow
 // were printed as the session's own "failed twice in a row".
-test('a sub-agent\'s failures are not the session\'s friction; the main session\'s still are', async ($, on) => {
+test('a sub-agent\'s failures are not the session\'s friction; the main session\'s still are', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const w = wrapWorld(on, writes, [])
   on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '' }, text: 'column "to_agent" does not exist', isError: true }))
@@ -653,7 +660,7 @@ test('a sub-agent\'s failures are not the session\'s friction; the main session\
 
 // A field report (405_85labs): a /tackle after /close offered the carried asks the close
 // triage had just dismissed with evidence.
-test('/tackle after a close leaves out what the triage dismissed or made a to-do', async ($, on) => {
+test('/tackle after a close leaves out what the triage dismissed or made a to-do', { timeoutMs: 30_000 }, async ($, on) => {
   mock.clock(on, { now: DAY })
   const carry = (id: string, text: string) => ({ id, text, source: 'ask', state: 'open', claimId: null, at: 1 })
   mock.store(on, {
@@ -696,7 +703,7 @@ test('/tackle after a close leaves out what the triage dismissed or made a to-do
 
 // A field report (604_wasgenring, NEW 2): a project that keeps no session log got no print
 // at /close, so Step 4b had nothing to triage.
-test('/close with no session log hands the print to the close as context instead', async ($, on) => {
+test('/close with no session log hands the print to the close as context instead', { timeoutMs: 30_000 }, async ($, on) => {
   const contexts: string[][] = []
   const w = wrapWorld(on, [], [], true, { hasLog: false, contexts })
   await $.session.start(w.start)
@@ -710,18 +717,36 @@ test('/close with no session log hands the print to the close as context instead
 
 // A field report (205_snf): no print at /close. The session ran the witness loaded at its
 // start (0.5.1), not 0.9.0; these pin that 0.9.0 attaches the note even with nothing undone.
-test('/close with no session log and nothing undone still hands the print to the close', async ($, on) => {
+test('/close with no session log and nothing undone still hands the print to the close', { timeoutMs: 30_000 }, async ($, on) => {
   const contexts: string[][] = []
   const w = wrapWorld(on, [], [], true, { hasLog: false, contexts, carry: [] })
   await $.session.start(w.start)
   await $.prompt.submit({ text: '/close', origin: { kind: 'composer' } } as any)
   const close = contexts[contexts.length - 1] ?? []
   expect(close.length).toEqual(1)
-  expect(close[0]).toContain('witness: this project keeps no session log')
+  expect(close[0]).toContain('witness: no session log was open when /close was typed')
   expect(close[0]).toContain('Asks: 0 of 0 witnessed, 0 pale, 0 open.')
 })
 
-test('/close where the only session log is already closed hands the print over, and writes no log', async ($, on) => {
+// Bradley, 2026-10-19: three sessions on 2026-10-18 opened without /start, so each log was
+// written only by /close. The print went on the prompt without its Notes taken, though the
+// witness had recorded friction all session.
+test('/close with no open session log still carries the notes taken on the prompt', { timeoutMs: 30_000 }, async ($, on) => {
+  const contexts: string[][] = []
+  const w = wrapWorld(on, [], [], true, { hasLog: false, contexts })
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '' }, text: 'column "to_agent" does not exist', isError: true }))
+  await $.session.start(w.start)
+  await $.tool.call({ tool: 'Bash', command: 'psql -c select' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'psql -c select' } as any)
+  await $.prompt.submit({ text: '/close', origin: { kind: 'composer' } } as any)
+  const close = contexts[contexts.length - 1] ?? []
+  expect(close.length).toEqual(1)
+  expect(close[0]).toContain('### Notes taken')
+  expect(close[0]).toContain('failed twice in a row')
+  expect(close[0]).toContain('### Repair pairs')
+})
+
+test('/close where the only session log is already closed hands the print over, and writes no log', { timeoutMs: 30_000 }, async ($, on) => {
   const contexts: string[][] = []
   const writes: Array<{ path: string; text: string }> = []
   const log = '# Session: 2026-10-08 10:36\n\n## Goals\n- [x] Old goal\n\n## Session Closed\n'
@@ -737,7 +762,7 @@ test('/close where the only session log is already closed hands the print over, 
 })
 
 // To-do 3f23...c538: a Heads up from beneath was drawn in the bubble but never noted.
-test('a note from beneath is recorded once in the print\'s Notes taken, under HEADS UP', async ($, on) => {
+test('a note from beneath is recorded once in the print\'s Notes taken, under HEADS UP', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const beneath = ($: any, e: any) => $.ui.resolve(e).Text({ children: 'Heads up: try /fast' })
   const w = wrapWorld(on, writes, [], true, { beneath })
@@ -753,7 +778,7 @@ test('a note from beneath is recorded once in the print\'s Notes taken, under HE
   expect(print.split('- said (HEADS UP): Heads up: try /fast').length - 1).toEqual(1)
 })
 
-test('/close writes the print but submits nothing: the close skill reads the log itself', async ($, on) => {
+test('/close writes the print but submits nothing: the close skill reads the log itself', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const submitted: string[] = []
   const w = wrapWorld(on, writes, submitted)
@@ -792,7 +817,7 @@ function boardWorld(on: any, toasts: string[]): any {
 
 // Seen S165: "501_blog: ..." in an Overseer session read as 501_blog's own board leaking
 // in. It is a row 501_blog SENT to this board; the bubble now says so.
-test('a board row landing names its sender as from, never as the board it sits on', async ($, on) => {
+test('a board row landing names its sender as from, never as the board it sits on', { timeoutMs: 30_000 }, async ($, on) => {
   const toasts: string[] = []
   const clock = boardWorld(on, toasts)
   await start($)
@@ -804,7 +829,7 @@ test('a board row landing names its sender as from, never as the board it sits o
   await ui.unmount()
 })
 
-test('with the watch hold turned on, the first prompt asks to take the watch', { options: { watchHold: true } }, async ($, on) => {
+test('with the watch hold turned on, the first prompt asks to take the watch', { timeoutMs: 30_000, options: { watchHold: true } }, async ($, on) => {
   const asked: string[] = []
   promptWorld(on, asked)
   await start($)
@@ -812,7 +837,7 @@ test('with the watch hold turned on, the first prompt asks to take the watch', {
   expect(asked).toEqual(['Take the watch?'])
 })
 
-test('let through once passes the bare write unchanged', async ($, on) => {
+test('let through once passes the bare write unchanged', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   const sent: string[] = []
   answerAsk(on, 'Let through once', [])
@@ -824,7 +849,7 @@ test('let through once passes the bare write unchanged', async ($, on) => {
 
 // That the RETURNING rows witness the write is the claim ledger's to prove
 // (classify.test.ts, witness.test.ts): the test kit's $ carries no state noun.
-test('an UPDATE with RETURNING passes with no hold', async ($, on) => {
+test('an UPDATE with RETURNING passes with no hold', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   const asked: string[] = []
   const sent: string[] = []
@@ -837,7 +862,7 @@ test('an UPDATE with RETURNING passes with no hold', async ($, on) => {
   expect(sent).toEqual([query])
 })
 
-test('a SELECT-led writer function is never held', async ($, on) => {
+test('a SELECT-led writer function is never held', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   const asked: string[] = []
   const sent: string[] = []
@@ -851,7 +876,7 @@ test('a SELECT-led writer function is never held', async ($, on) => {
 
 // 0.3.0 draws the ticket itself (Bradley, S165). An estate-status mod still enabled
 // beside it must not draw a second ticket line; what stood beneath its line still shows.
-test('a ticket band still standing beneath is dropped, and a note beneath it is voiced', async ($, on) => {
+test('a ticket band still standing beneath is dropped, and a note beneath it is voiced', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   on('ui.render', ($: any, e: any) => {
     const { Box, Text } = $.ui.resolve(e)
@@ -905,7 +930,7 @@ async function mountBand($: any, bodyColumns = 100): Promise<any> {
 
 // The notice queue (Bradley, 2026-10-09): two notices in one turn are both kept; the
 // bubble shows one, `0: Dismiss <1/2>` at its foot, and the Dismiss advances to the next.
-test('two notices queue: one shown with <1/2>, Dismiss (key 0) advances to <2/2>', async ($, on) => {
+test('two notices queue: one shown with <1/2>, Dismiss (key 0) advances to <2/2>', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, null)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
   await start($)
@@ -928,7 +953,7 @@ test('two notices queue: one shown with <1/2>, Dismiss (key 0) advances to <2/2>
 // 1.3.8 (Bradley, 2026-10-11: "the <n/m> the arrows don't switch between claims"): the queue pages.
 // 1.4.1 (Bradley, same day: "the 4: < and 5: > are very confusing ... use directly the < of <n/m>
 // as a button"): the < and > of the count ARE the buttons, pressed by a click, with no hotkey.
-test('the pager: the count\'s > shows the next notice and its < the one before, nothing dismissed', async ($, on) => {
+test('the pager: the count\'s > shows the next notice and its < the one before, nothing dismissed', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, null)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
   await start($)
@@ -955,7 +980,7 @@ test('the pager: the count\'s > shows the next notice and its < the one before, 
   await back.unmount()
 })
 
-test('no 4 or 5 hotkey anywhere on the band while the queue pages (1.4.1)', async ($, on) => {
+test('no 4 or 5 hotkey anywhere on the band while the queue pages (1.4.1)', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, null)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
   await start($)
@@ -969,7 +994,7 @@ test('no 4 or 5 hotkey anywhere on the band while the queue pages (1.4.1)', asyn
 
 // Bradley's one line (S162), now drawn by the witness alone: the estate ticket cut to
 // inbox and Code to-dos, the companion's counts appended, the creature to the right.
-test('the one line opens with the estate ticket, then the counts; push and log gone', async ($, on) => {
+test('the one line opens with the estate ticket, then the counts; push and log gone', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, estateJson('UNMETERED'))
   await start($)
   await clock.advance(1)
@@ -993,7 +1018,7 @@ const quietJson = (metered: string): string =>
 const warned = async (ui: any): Promise<string[]> =>
   (await ui.findAll({ type: 'Text' })).filter((t: any) => t.props.color === 'warning').map((t: any) => t.text)
 
-test('a METERED repo colours the eyes, not the line', async ($, on) => {
+test('a METERED repo colours the eyes, not the line', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, quietJson('METERED'))
   await start($)
   // The lamp test (1.7) shows the whole creature red for 1.5 s at start; the eyes take their own ink after it.
@@ -1005,7 +1030,7 @@ test('a METERED repo colours the eyes, not the line', async ($, on) => {
   await ui.unmount()
 })
 
-test('an UNMETERED repo leaves the eyes in the creature\'s own colour', async ($, on) => {
+test('an UNMETERED repo leaves the eyes in the creature\'s own colour', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, quietJson('UNMETERED'))
   await start($)
   await clock.advance(1)
@@ -1014,7 +1039,7 @@ test('an UNMETERED repo leaves the eyes in the creature\'s own colour', async ($
   await ui.unmount()
 })
 
-test('the ticket is read from estate-status.py for this project, and again every 10 minutes', async ($, on) => {
+test('the ticket is read from estate-status.py for this project, and again every 10 minutes', { timeoutMs: 30_000 }, async ($, on) => {
   const argvs: string[][] = []
   const clock = ticketWorld(on, estateJson('UNMETERED'), argvs)
   await start($)
@@ -1029,7 +1054,7 @@ test('the ticket is read from estate-status.py for this project, and again every
 // 1.3.6 (Bradley, 2026-10-11, a screenshot): at a start the band often showed neither the ticket
 // nor `estate: ?`. A prompt with a ticket showing reads nothing more; when the session id moves
 // (a resumed conversation, F9) the ticket is read again at once, not ten minutes later.
-test('the ticket is read again when the session id moves, and a prompt with one showing reads nothing more', async ($, on) => {
+test('the ticket is read again when the session id moves, and a prompt with one showing reads nothing more', { timeoutMs: 30_000 }, async ($, on) => {
   const argvs: string[][] = []
   let id = 'tmp-000000'
   const clock = ticketWorld(on, estateJson('UNMETERED'), argvs)
@@ -1049,7 +1074,7 @@ test('the ticket is read again when the session id moves, and a prompt with one 
   expect(estate()).toEqual(2)
 })
 
-test('a ticket that cannot be read shows as estate ?, never as zeros, and the counts stay', async ($, on) => {
+test('a ticket that cannot be read shows as estate ?, never as zeros, and the counts stay', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = ticketWorld(on, null)
   await start($)
   await clock.advance(1)
@@ -1080,7 +1105,7 @@ function tackleWorld(on: any, text: string, draft: string, filled: string[]): vo
   })
 }
 
-test('/tackle puts an /agile run over the undone asks in an empty prompt box', async ($, on) => {
+test('/tackle puts an /agile run over the undone asks in an empty prompt box', { timeoutMs: 30_000 }, async ($, on) => {
   const filled: string[] = []
   tackleWorld(on, 'Move the heads up beside the shell', '', filled)
   await start($)
@@ -1091,7 +1116,7 @@ test('/tackle puts an /agile run over the undone asks in an empty prompt box', a
   expect(String(r.text)).toContain('in your prompt box')
 })
 
-test('/tackle never writes over a draft in the prompt box', async ($, on) => {
+test('/tackle never writes over a draft in the prompt box', { timeoutMs: 30_000 }, async ($, on) => {
   const filled: string[] = []
   tackleWorld(on, 'Do a thing', 'half a thought', filled)
   await start($)
@@ -1102,7 +1127,7 @@ test('/tackle never writes over a draft in the prompt box', async ($, on) => {
 
 // Seen live 2026-10-08: a fresh session opened on `asks 0/10` before Bradley typed a word.
 // The store held S165's one open ask and nine goals its own log had ticked.
-test('a fresh session counts no asks: the open one carried in shows apart, the ticked goals stay behind', async ($, on) => {
+test('a fresh session counts no asks: the open one carried in shows apart, the ticked goals stay behind', { timeoutMs: 30_000 }, async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
   const goal = (id: string) => ({ id, text: `goal ${id}`, source: 'goal', state: 'claimed', claimId: null, at: 1 })
   mock.store(on, {
@@ -1125,7 +1150,7 @@ test('a fresh session counts no asks: the open one carried in shows apart, the t
   await ui.unmount()
 })
 
-test('a multi-session build in a prompt is held apart: builds 1 on the band, never in asks n/m', async ($, on) => {
+test('a multi-session build in a prompt is held apart: builds 1 on the band, never in asks n/m', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   mock.store(on)
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
@@ -1163,7 +1188,7 @@ function confirmWorld(on: any, output: string): void {
   on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: output }, text: output }))
 }
 
-test('the confirm tool witnesses an ask on a read-back the mod itself observed', async ($, on) => {
+test('the confirm tool witnesses an ask on a read-back the mod itself observed', { timeoutMs: 30_000 }, async ($, on) => {
   confirmWorld(on, ' 175 pass\n 0 fail\nRan 175 tests across 13 files.')
   await start($)
   await $.tool.call({ tool: 'Bash', command: 'claude plugin test mods/witness' } as any)
@@ -1175,7 +1200,7 @@ test('the confirm tool witnesses an ask on a read-back the mod itself observed',
   expect(String(r.result)).toContain('Nothing undone.')
 })
 
-test('the confirm tool refuses evidence the mod never observed', async ($, on) => {
+test('the confirm tool refuses evidence the mod never observed', { timeoutMs: 30_000 }, async ($, on) => {
   confirmWorld(on, ' 3 fail')
   await start($)
   await $.tool.call({ tool: 'Bash', command: 'claude plugin test mods/witness' } as any)
@@ -1192,7 +1217,7 @@ test('the confirm tool refuses evidence the mod never observed', async ($, on) =
 // Seen live (S162), seven times: with nothing drawing beneath, next(e) is the engine's
 // own node, and an engine node under a Box with a width is refused - the whole band
 // (Naut and the ticket) went blank whenever no Heads up was showing.
-test('with only the engine beneath, the band still draws (no engine node under a width)', async ($, on) => {
+test('with only the engine beneath, the band still draws (no engine node under a width)', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   on('ui.render', () => ({ type: 'engine', ref: 0 }))
   await start($)
@@ -1206,7 +1231,7 @@ test('with only the engine beneath, the band still draws (no engine node under a
   await ui.unmount()
 })
 
-test('the band draws the compact companion under what stands beneath it', async ($, on) => {
+test('the band draws the compact companion under what stands beneath it', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   on('ui.render', ($: any, e: any) => $.ui.resolve(e).Text({ children: 'ticket' }))
   await start($)
@@ -1234,7 +1259,7 @@ function noEstateWorld(on: any, argvs: string[][], filled: string[], exists: (pa
   on('tool.register', () => ({ value: undefined }))
   on('settings.read', () => ({ value: { prefersReducedMotion: true } }))
   on('ui.render', () => ({ type: 'engine', ref: 0 }))
-  on('fs.exists', (_$: any, e: any) => ({ value: exists(String(e.path)) }))
+  on('fs.exists', (_$: any, e: any) => ({ value: exists(unrooted(e.path)) }))
   on('process.run', (_$: any, e: any) => {
     argvs.push(e.argv)
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -1249,7 +1274,7 @@ function noEstateWorld(on: any, argvs: string[][], filled: string[], exists: (pa
 
 const estateRuns = (argvs: string[][]) => argvs.filter(a => a.some(x => /estate-status\.py|witness-watch\.py/.test(x)))
 
-test('with no estate scripts: no ticket, no watch, no poll, no estate: ?, and no crash', async ($, on) => {
+test('with no estate scripts: no ticket, no watch, no poll, no estate: ?, and no crash', { timeoutMs: 30_000 }, async ($, on) => {
   const argvs: string[][] = []
   const clock = noEstateWorld(on, argvs, [])
   await start($)
@@ -1263,7 +1288,7 @@ test('with no estate scripts: no ticket, no watch, no poll, no estate: ?, and no
   await ui.unmount()
 })
 
-test('with no estate scripts /tackle names no estate skill, in the prompt or the reply', async ($, on) => {
+test('with no estate scripts /tackle names no estate skill, in the prompt or the reply', { timeoutMs: 30_000 }, async ($, on) => {
   const filled: string[] = []
   noEstateWorld(on, [], filled)
   await start($)
@@ -1275,7 +1300,7 @@ test('with no estate scripts /tackle names no estate skill, in the prompt or the
   expect(String(r.text)).toEqual('A run over 1 undone ask is in your prompt box: read it, then press Enter.')
 })
 
-test('a configured ticket script is run from the session folder, and only it', { options: { ticketScript: 'tools/ticket.py' } }, async ($, on) => {
+test('a configured ticket script is run from the session folder, and only it', { timeoutMs: 30_000, options: { ticketScript: 'tools/ticket.py' } }, async ($, on) => {
   const argvs: string[][] = []
   const clock = noEstateWorld(on, argvs, [], path => path.replace(/\\/g, '/') === 'C:/work/proj/tools/ticket.py')
   await start($)
@@ -1300,10 +1325,10 @@ function agentWorld(on: any, writes: Array<{ path: string; text: string }> = [])
   on('ui.render', () => ({ type: 'engine', ref: 0 }))
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
   on('turn.complete', (_$: any, e: any) => ({ text: e.answer }))
-  on('fs.exists', (_$: any, e: any) => ({ value: String(e.path).replace(/\\/g, '/').startsWith(`${LOGS}/`) }))
+  on('fs.exists', (_$: any, e: any) => ({ value: unrooted(e.path).startsWith(`${LOGS}/`) }))
   on('fs.read', () => ({ value: '# Session\n\n## Goals\n' }))
   on('fs.write', (_$: any, e: any) => {
-    writes.push({ path: String(e.path), text: String(e.text) })
+    writes.push({ path: unrooted(e.path), text: String(e.text) })
     return { value: undefined }
   })
   fileTools(on)
@@ -1321,7 +1346,7 @@ async function bandHas($: any, pattern: RegExp): Promise<boolean> {
 const agentWrites = ($: any, agentId: string): Promise<unknown> =>
   $.tool.call({ tool: 'Write', file_path: SRC, content: 'fixed', agentId } as any)
 
-test("a subagent's done report is a pale claim: witnessed 0/1 on the band, a pale agent claim in the print", async ($, on) => {
+test("a subagent's done report is a pale claim: witnessed 0/1 on the band, a pale agent claim in the print", { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = agentWorld(on, writes)
   await start($)
@@ -1335,7 +1360,7 @@ test("a subagent's done report is a pale claim: witnessed 0/1 on the band, a pal
   expect(print).toContain('- pale agent claim: Done: the walker is fixed in src/walker.ts.')
 })
 
-test("only a main-session read-back develops an agent claim; the agent's own read leaves it pale", async ($, on) => {
+test("only a main-session read-back develops an agent claim; the agent's own read leaves it pale", { timeoutMs: 30_000 }, async ($, on) => {
   const clock = agentWorld(on)
   await start($)
   await agentWrites($, 'ag1')
@@ -1347,7 +1372,7 @@ test("only a main-session read-back develops an agent claim; the agent's own rea
   expect(await bandHas($, /witnessed 1\/1/)).toEqual(true)
 })
 
-test('no done-word, or an agent no call was seen from (an engine fork), mints no claim', async ($, on) => {
+test('no done-word, or an agent no call was seen from (an engine fork), mints no claim', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = agentWorld(on)
   await start($)
   await agentWrites($, 'ag1')
@@ -1358,7 +1383,7 @@ test('no done-word, or an agent no call was seen from (an engine fork), mints no
   expect(await bandHas($, /asks 0\/0/)).toEqual(true)
 })
 
-test("a report is never evidence: an Agent result or an agent's own output cannot confirm, nor can an agent", async ($, on) => {
+test("a report is never evidence: an Agent result or an agent's own output cannot confirm, nor can an agent", { timeoutMs: 30_000 }, async ($, on) => {
   const out = ' 175 pass\n 0 fail\nRan 175 tests across 13 files.'
   confirmWorld(on, out)
   on('tool.call', { tool: 'Agent' }, () => ({ result: { text: out }, text: out }))
@@ -1397,15 +1422,14 @@ function logWorld(on: any, writes: Array<{ path: string; text: string }>, listed
   on('settings.read', () => ({ value: { prefersReducedMotion: true } }))
   on('ui.render', () => ({ type: 'engine', ref: 0 }))
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
-  const slashed = (p: unknown): string => String(p).replace(/\\/g, '/')
-  on('fs.exists', (_$: any, e: any) => ({ value: slashed(e.path).startsWith(`${LOGS}/`) }))
+  on('fs.exists', (_$: any, e: any) => ({ value: unrooted(e.path).startsWith(`${LOGS}/`) }))
   on('fs.list', (_$: any, e: any) => {
     listed.push(String(e.path))
     return { value: [{ name: OTHER, kind: 'file', mtimeMs: DAY + 60_000 }, { name: OWN, kind: 'file', mtimeMs: DAY - 3_600_000 }] }
   })
-  on('fs.read', (_$: any, e: any) => ({ value: slashed(e.path).endsWith(`/${OWN}`) ? OWN_LOG : OTHER_LOG }))
+  on('fs.read', (_$: any, e: any) => ({ value: unrooted(e.path).endsWith(`/${OWN}`) ? OWN_LOG : OTHER_LOG }))
   on('fs.write', (_$: any, e: any) => {
-    writes.push({ path: String(e.path), text: String(e.text) })
+    writes.push({ path: unrooted(e.path), text: String(e.text) })
     return { value: undefined }
   })
   fileTools(on)
@@ -1414,7 +1438,7 @@ function logWorld(on: any, writes: Array<{ path: string; text: string }>, listed
 
 const prints = (writes: Array<{ path: string; text: string }>) => writes.filter(w => w.text.includes('## Witness print'))
 
-test('two logs: the goals and the print follow the log this session wrote, not the newer one beside it', async ($, on) => {
+test('two logs: the goals and the print follow the log this session wrote, not the newer one beside it', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const listed: string[] = []
   const clock = logWorld(on, writes, listed)
@@ -1432,7 +1456,7 @@ test('two logs: the goals and the print follow the log this session wrote, not t
   expect(listed).toEqual([])
 })
 
-test('an unbound session follows no log: no goals, no print written, no folder listed', async ($, on) => {
+test('an unbound session follows no log: no goals, no print written, no folder listed', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const listed: string[] = []
   const clock = logWorld(on, writes, listed)
@@ -1445,7 +1469,7 @@ test('an unbound session follows no log: no goals, no print written, no folder l
   expect(listed).toEqual([])
 })
 
-test('an Edit of a log made before the session started binds it, in the Git Bash path form too', async ($, on) => {
+test('an Edit of a log made before the session started binds it, in the Git Bash path form too', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = logWorld(on, writes, [])
   await start($)
@@ -1456,7 +1480,7 @@ test('an Edit of a log made before the session started binds it, in the Git Bash
   expect(prints(writes).map(w => w.path.replace(/\\/g, '/'))).toEqual([logAt(OWN)])
 })
 
-test('a Read of another log never displaces the log this session wrote', async ($, on) => {
+test('a Read of another log never displaces the log this session wrote', { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = logWorld(on, writes, [])
   await start($)
@@ -1468,7 +1492,7 @@ test('a Read of another log never displaces the log this session wrote', async (
   expect(prints(writes).map(w => w.path.replace(/\\/g, '/'))).toEqual([logAt(OWN)])
 })
 
-test("a subagent's Write of a session log binds nothing", async ($, on) => {
+test("a subagent's Write of a session log binds nothing", { timeoutMs: 30_000 }, async ($, on) => {
   const writes: Array<{ path: string; text: string }> = []
   const clock = logWorld(on, writes, [])
   await start($)

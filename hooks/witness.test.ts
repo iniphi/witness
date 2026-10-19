@@ -15,7 +15,10 @@ import {
   recordCall,
   recordTurn,
   share,
+  isContradicted,
 } from './witness'
+import { writeMarks } from './content'
+import { printSection } from './asks'
 
 const W = (kind: Write['kind'], target: string, selfWitnessed = false): Classified => ({
   writes: [{ kind, target, selfWitnessed }],
@@ -469,4 +472,95 @@ test('agent call counts are bounded, oldest agents dropped first', () => {
   const ids = Object.keys(l.agents ?? {})
   expect(ids).toHaveLength(200)
   expect(ids[0]).toBe('ag5')
+})
+
+// ---- content-checked claims (1.15)
+
+// A real call, classified and marked as register.tsx does, its output kept.
+const run = (l: Ledger, turnId: string, tool: string, input: Record<string, unknown>, output = ''): Ledger => {
+  const classified = classify({ tool, input, resultText: output, isError: false })
+  const marks = writeMarks(tool, input, classified.writes)
+  return recordCall(l, { turnId, at: ++seq, ids: classified.writes.map((_, i) => `w${seq}-${i}`), classified, marks, output })
+}
+const EDIT = { file_path: '/r/a.ts', old_string: 'const limit = 10', new_string: 'const limit = 25 // raised' }
+const grep = (out: string) => ({ tool: 'Bash', input: { command: 'grep -n limit /r/a.ts' }, out })
+
+test('an Edit then a grep showing the old text stays pale and is contradicted; the print says so', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', EDIT, 'The file /r/a.ts has been updated.')
+  const g = grep('3:const limit = 10')
+  l = run(l, 't1', g.tool, g.input, g.out)
+  const r = turn(l, 't1', 'Fixed.')
+  expect(r.claim?.state).toBe('pale')
+  expect(r.ledger.writes[0]?.contradicted).toBe(true)
+  expect(isContradicted(r.claim!, r.ledger.writes)).toBe(true)
+  expect(printSection([], r.ledger)).toContain('- contradicted claim: Fixed.')
+  expect(paleCount(r.ledger)).toBe(1)
+})
+
+// Live look, 2026-10-19: the probe's contradicted claim also matched a goal, and once that
+// goal was confirmed by an unrelated read-back the claim developed and the contradiction vanished.
+test('a contradicted claim stays pale even when every ask matched to it is witnessed', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', EDIT, 'The file /r/a.ts has been updated.')
+  const g = grep('3:const limit = 10')
+  l = run(l, 't1', g.tool, g.input, g.out)
+  const r = turn(l, 't1', 'Fixed.')
+  const after = developByAsks(r.ledger, [{ claimId: r.claim!.id, state: 'witnessed' }])
+  expect(after).toBe(r.ledger)
+  expect(after.claims[0]?.state).toBe('pale')
+  expect(printSection([], after)).toContain('- contradicted claim: Fixed.')
+})
+
+test('an Edit then a grep showing the new text develops', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', EDIT, 'ok')
+  const g = grep('3:const limit = 25 // raised')
+  l = run(l, 't1', g.tool, g.input, g.out)
+  const r = turn(l, 't1', 'Fixed.')
+  expect(r.claim?.state).toBe('developed')
+  expect(r.ledger.writes[0]?.contradicted).toBeUndefined()
+})
+
+test('a read that shows neither leaves the write unwitnessed; a later read showing the new text develops it and clears the contradiction', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', EDIT, 'ok')
+  l = run(l, 't1', 'Bash', { command: 'grep -n nothing /r/a.ts' }, '')
+  expect(l.writes[0]?.witnessed).toBe(false)
+  expect(l.writes[0]?.contradicted).toBeUndefined()
+  l = run(l, 't1', 'Bash', { command: 'grep -n limit /r/a.ts' }, 'const limit = 10')
+  let r = turn(l, 't1', 'Done.')
+  expect(r.claim?.state).toBe('pale')
+  l = run(r.ledger, 't2', 'Read', { file_path: '/r/a.ts' }, '     3\tconst limit = 25 // raised')
+  expect(l.writes[0]?.witnessed).toBe(true)
+  expect(l.writes[0]?.contradicted).toBeUndefined()
+  expect(l.claims[0]?.state).toBe('developed')
+})
+
+test('a sed -i whose replacement never landed: the grep in the same call shows the old text, so it is contradicted', () => {
+  const cmd = "sed -i 's/API_KEY=live/API_KEY=redacted/' /r/.envrc && grep API_KEY /r/.envrc"
+  let l = run(emptyLedger(), 't1', 'Bash', { command: cmd }, 'API_KEY=live')
+  expect(l.writes[0]?.witnessed).toBe(false)
+  expect(l.writes[0]?.contradicted).toBe(true)
+  expect(turn(l, 't1', 'Done.').claim?.state).toBe('pale')
+  l = run(emptyLedger(), 't1', 'Bash', { command: cmd }, 'API_KEY=redacted')
+  expect(l.writes[0]?.witnessed).toBe(true)
+})
+
+test('a test run keeps presence: it shows no file text, so a marked write still develops on it', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', EDIT, 'ok')
+  l = run(l, 't1', 'Bash', { command: 'pytest' }, '12 passed')
+  expect(turn(l, 't1', 'Done.').claim?.state).toBe('developed')
+})
+
+test('a write with no mark (too short to check) develops on presence, as before', () => {
+  let l = run(emptyLedger(), 't1', 'Edit', { file_path: '/r/a.ts', old_string: 'x = 1', new_string: 'x = 2' }, 'ok')
+  l = run(l, 't1', 'Read', { file_path: '/r/a.ts' }, 'unrelated')
+  expect(turn(l, 't1', 'Done.').claim?.state).toBe('developed')
+})
+
+test("an agent claim's read-back is content-checked too", () => {
+  const classified = classify({ tool: 'Edit', input: EDIT, resultText: 'ok', isError: false })
+  let l = recordCall(emptyLedger(), { turnId: 't1', at: ++seq, ids: ['wa'], classified, agentId: 'ag9', marks: writeMarks('Edit', EDIT, classified.writes), output: 'ok' })
+  l = recordAgentTurn(l, { agentId: 'ag9', at: ++seq, answer: 'Done.', id: 'c-ag9' }).ledger
+  l = run(l, 't2', 'Read', { file_path: '/r/a.ts' }, 'const limit = 10')
+  expect(l.claims[0]?.state).toBe('pale')
+  l = run(l, 't2', 'Read', { file_path: '/r/a.ts' }, 'const limit = 25 // raised')
+  expect(l.claims[0]?.state).toBe('developed')
 })

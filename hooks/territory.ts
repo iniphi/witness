@@ -4,8 +4,13 @@
 // 501_blog's files while a 501_blog session is live); and two pods writing the same Notion page
 // or the same table by a direct statement. A SELECT-led writer function (`fn:` targets such as
 // workspace.close_todo) is left out: nearly every session calls one. Pure.
+//
+// 1.15, the stale-canon ping: a pod that only READ a page (a Direction or Current State loaded at
+// /start) is told when another pod rewrites it after the read (`stale-read`), and the writer is
+// told whose read it made stale (`stale-theirs`). Neither is a shared write, so neither is counted
+// in the band's `!K`.
 
-import type { Beat, Overlap, OverlapKind, PodWrite } from '../types'
+import type { Beat, Overlap, OverlapKind, PodWrite, Touch } from '../types'
 import { normPath } from './classify'
 import { MAX_BEAT_WRITES, OVERLAP_MS } from './sonar'
 
@@ -79,6 +84,47 @@ export function intrusions(o: { mine: readonly PodWrite[]; myRoot: string | null
     const as = (kind: OverlapKind) => (w: PodWrite): Overlap => ({ path: w.path, at: w.at, peer: pod.sessionId, peerName: pod.name, kind })
     found.push(...o.mine.filter(w => w.at >= floor && under(w.path, theirRoot)).map(as('into-theirs')))
     found.push(...pod.writes.filter(w => w.at >= floor && under(w.path, mineRoot)).map(as('into-mine')))
+  }
+  return distinct(found)
+}
+
+/** Notion pages a pod keeps as read: more than a beat carries, so an early read is not pushed out. */
+export const MAX_READS = 40
+
+/**
+ * The Notion pages read, each at its latest read, newest first: `prev` with this call's Notion
+ * reads (bare 32-hex ids only) at `at`. Unchanged when the call read no page.
+ */
+export function noteReads(prev: readonly PodWrite[], reads: readonly Touch[], at: number): PodWrite[] {
+  const pages = [...new Set(reads.filter(r => r.kind === 'notion').map(r => r.target.toLowerCase()).filter(t => HEX32.test(t)))]
+  if (pages.length === 0) return [...prev]
+  const kept = prev.filter(w => !pages.includes(w.path))
+  return [...pages.map(path => ({ path, at })), ...kept].slice(0, MAX_READS)
+}
+
+/** Pairs of a read and a later write of the same page: the read was made stale by the write. */
+function staleOf(reads: readonly PodWrite[], writes: readonly PodWrite[]): Array<{ path: string; at: number; readAt: number }> {
+  const read = new Map(reads.map(r => [r.path.toLowerCase(), r.at]))
+  const out: Array<{ path: string; at: number; readAt: number }> = []
+  for (const w of writes) {
+    const readAt = read.get(w.path.toLowerCase())
+    if (readAt !== undefined && w.at > readAt) out.push({ path: w.path.toLowerCase(), at: w.at, readAt })
+  }
+  return out
+}
+
+/**
+ * Stale canon (1.15): a page this pod read that another live pod rewrote AFTER the read
+ * (`stale-read`), and a page this pod rewrote after another live pod read it (`stale-theirs`).
+ * A read made after the write is fresh, and says nothing. The writes are the beats' own (the
+ * last 30 minutes); the reads have no window.
+ */
+export function staleReads(o: { reads: readonly PodWrite[]; notion: readonly PodWrite[]; pods: readonly Beat[] }): Overlap[] {
+  const found: Overlap[] = []
+  for (const pod of o.pods) {
+    const as = (kind: OverlapKind) => (x: { path: string; at: number; readAt: number }): Overlap => ({ ...x, peer: pod.sessionId, peerName: pod.name, kind })
+    found.push(...staleOf(o.reads, pod.notion ?? []).map(as('stale-read')))
+    found.push(...staleOf(pod.notionRead ?? [], o.notion).map(as('stale-theirs')))
   }
   return distinct(found)
 }

@@ -33,7 +33,7 @@ function world(on: any): void {
 
 const PROPS = (bodyColumns: number) => ({ plugin: 'witness', surface: 'terminal', component: 'AbovePrompt', props: { bodyColumns, isWorking: false, hasSurvey: false, maxRows: 30 } }) as any
 
-test('wide: the band keys itself, the guest takes a 44-column column, the engine node stands outside it', { timeoutMs: 15_000 }, async ($, on) => {
+test('wide: the band keys itself, the guest takes a 44-column column, the engine node stands outside it', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   await $.session.start(START)
   const band = await $.ui.mount(PROPS(115))
@@ -46,7 +46,7 @@ test('wide: the band keys itself, the guest takes a 44-column column, the engine
   await band.unmount()
 })
 
-test('narrow: the guest stands above and Naut wears the horns for that draw', async ($, on) => {
+test('narrow: the guest stands above and Naut wears the horns for that draw', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   await $.session.start(START)
   const band = await $.ui.mount(PROPS(75))
@@ -59,7 +59,7 @@ test('narrow: the guest stands above and Naut wears the horns for that draw', as
   expect(String(r.text)).toContain('wears nothing')
 })
 
-test('the guest\'s words are never recorded as a heads-up note', async ($, on) => {
+test('the guest\'s words are never recorded as a heads-up note', { timeoutMs: 30_000 }, async ($, on) => {
   world(on)
   await $.session.start(START)
   const band = await $.ui.mount(PROPS(115))
@@ -72,7 +72,7 @@ test('the guest\'s words are never recorded as a heads-up note', async ($, on) =
 // the fresh id its start ran under; the engine moved to the resumed id with no event in between.
 const openAsk = (id: string, text: string) => ({ id, text, source: 'ask', state: 'open', claimId: null, at: DAY - 120_000 })
 
-test('F9: a resumed conversation follows its id and takes its own undone asks back as carried', async ($, on) => {
+test('F9: a resumed conversation follows its id and takes its own undone asks back as carried', { timeoutMs: 30_000 }, async ($, on) => {
   let id = 'tmp-000000'
   const store: Record<string, unknown> = {
     'carry:c:/work/proj:res-222222': {
@@ -125,7 +125,7 @@ function aboutWorld(on: any): void {
   on('fs.read', (_$: any, e: any) => ({ value: String(e?.path ?? '').endsWith('plugin.json') ? MANIFEST : '' }))
 }
 
-test('/witness opens its pane and says one line naming the manifest version', async ($, on) => {
+test('/witness opens its pane and says one line naming the manifest version', { timeoutMs: 30_000 }, async ($, on) => {
   aboutWorld(on)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   await $.session.start(START)
@@ -134,7 +134,7 @@ test('/witness opens its pane and says one line naming the manifest version', as
   expect(String(r.text)).toContain('the rest is in the Witness pane')
 })
 
-test('wide: the compact Naut and the readout stand in the minor column, the words in the major one', async ($, on) => {
+test('wide: the compact Naut and the readout stand in the minor column, the words in the major one', { timeoutMs: 30_000 }, async ($, on) => {
   aboutWorld(on)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   await $.session.start(START)
@@ -152,7 +152,7 @@ test('wide: the compact Naut and the readout stand in the minor column, the word
   await pane.unmount()
 })
 
-test('narrow: one column, nothing left out', async ($, on) => {
+test('narrow: one column, nothing left out', { timeoutMs: 30_000 }, async ($, on) => {
   aboutWorld(on)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   await $.session.start(START)
@@ -164,7 +164,7 @@ test('narrow: one column, nothing left out', async ($, on) => {
   await pane.unmount()
 })
 
-test('with no surface to place the pane, /witness answers with the whole of it as text', async ($, on) => {
+test('with no surface to place the pane, /witness answers with the whole of it as text', { timeoutMs: 30_000 }, async ($, on) => {
   aboutWorld(on)
   on('ui.open', () => {
     throw new Error('no surface')

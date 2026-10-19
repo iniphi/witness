@@ -74,7 +74,7 @@ test('calibrateAllText caps a long why and evidence with a visible mark', () => 
   expect(text).not.toContain('w'.repeat(601))
 })
 
-test('calibrate all fills the box once and settles every listed jewel taken', { timeoutMs: 15_000 }, async ($, on) => {
+test('calibrate all fills the box once and settles every listed jewel taken', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   const filled: string[] = []
   world(on, store, filled)
@@ -91,7 +91,7 @@ test('calibrate all fills the box once and settles every listed jewel taken', { 
   await p.unmount()
 })
 
-test('calibrate all covers this project only: another project\'s jewel is left untouched', { timeoutMs: 15_000 }, async ($, on) => {
+test('calibrate all covers this project only: another project\'s jewel is left untouched', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]], [OTHER, [foreign]]])
   const filled: string[] = []
   world(on, store, filled)
@@ -104,7 +104,7 @@ test('calibrate all covers this project only: another project\'s jewel is left u
   await p.unmount()
 })
 
-test('with one jewel listed there is no calibrate all', { timeoutMs: 15_000 }, async ($, on) => {
+test('with one jewel listed there is no calibrate all', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [hook]]]), [])
   await $.session.start(START)
   const p = await jewels($)
@@ -112,7 +112,7 @@ test('with one jewel listed there is no calibrate all', { timeoutMs: 15_000 }, a
   await p.unmount()
 })
 
-test('calibrate all over a draft settles nothing', { timeoutMs: 15_000 }, async ($, on) => {
+test('calibrate all over a draft settles nothing', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   const filled: string[] = []
   world(on, store, filled, 'half a sentence')

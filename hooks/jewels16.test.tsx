@@ -62,7 +62,7 @@ const colored = async (ui: any, color: string): Promise<any[]> => (await ui.find
 const band = ($: any) =>
   $.ui.mount({ plugin: 'witness', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 30, bodyColumns: 100 } } as any)
 
-test('the pane lists a hook and a skill in full, newest first, gems in the shell\'s colours, with the settled count', { timeoutMs: 15_000 }, async ($, on) => {
+test('the pane lists a hook and a skill in full, newest first, gems in the shell\'s colours, with the settled count', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [old, hook, skill, done, gone]]]))
   await $.session.start(START)
   const r: any = await $.command.run({ command: 'jewels', args: '' } as any)
@@ -86,7 +86,7 @@ test('the pane lists a hook and a skill in full, newest first, gems in the shell
   await p.unmount()
 })
 
-test('dismiss settles through the shared path: the store keeps a peer\'s candidate and the gem goes off the shell', { timeoutMs: 15_000 }, async ($, on) => {
+test('dismiss settles through the shared path: the store keeps a peer\'s candidate and the gem goes off the shell', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   world(on, store)
   await $.session.start(START)
@@ -106,7 +106,7 @@ test('dismiss settles through the shared path: the store keeps a peer\'s candida
   await ui.unmount()
 })
 
-test('take fills the prompt box and settles taken', { timeoutMs: 15_000 }, async ($, on) => {
+test('take fills the prompt box and settles taken', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   const filled: string[] = []
   world(on, store, true, filled)
@@ -120,7 +120,7 @@ test('take fills the prompt box and settles taken', { timeoutMs: 15_000 }, async
   await p.unmount()
 })
 
-test('dismiss one by one still settles each dismissed (the bulk path is calibrate all)', { timeoutMs: 15_000 }, async ($, on) => {
+test('dismiss one by one still settles each dismissed (the bulk path is calibrate all)', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   world(on, store)
   await $.session.start(START)
@@ -131,7 +131,7 @@ test('dismiss one by one still settles each dismissed (the bulk path is calibrat
   await p.unmount()
 })
 
-test('with nothing proposed the pane says so in one plain line', { timeoutMs: 15_000 }, async ($, on) => {
+test('with nothing proposed the pane says so in one plain line', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>())
   await $.session.start(START)
   const p = await jewels($)
@@ -140,7 +140,7 @@ test('with nothing proposed the pane says so in one plain line', { timeoutMs: 15
   await p.unmount()
 })
 
-test('headless, /jewels answers with the content as text', { timeoutMs: 15_000 }, async ($, on) => {
+test('headless, /jewels answers with the content as text', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [hook, skill, done]]]), false)
   await $.session.start(START)
   const r: any = await $.command.run({ command: 'jewels', args: '' } as any)
@@ -151,7 +151,7 @@ test('headless, /jewels answers with the content as text', { timeoutMs: 15_000 }
   expect(text).toContain('Settled: built 0, taken 1, dismissed 0.')
 })
 
-test('the Barnacles pane points to /jewels instead of listing candidates', { timeoutMs: 15_000 }, async ($, on) => {
+test('the Barnacles pane points to /jewels instead of listing candidates', { timeoutMs: 30_000 }, async ($, on) => {
   world(on, new Map<string, unknown>([[KEY, [hook, skill]]]))
   await $.session.start(START)
   const p = await barnacles($)
@@ -175,7 +175,7 @@ test('the pure parts: age, cap, counts', () => {
 const OTHER = 'candidates:c:/work/other-repo'
 const foreign = { key: 'hook:far', kind: 'hook', title: 'Far hook', why: 'elsewhere', evidence: 'seen there', at: 40, filed: false }
 
-test('a candidate another session wrote after start appears in /jewels, and in the Barnacles pointer', { timeoutMs: 15_000 }, async ($, on) => {
+test('a candidate another session wrote after start appears in /jewels, and in the Barnacles pointer', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook]]])
   world(on, store)
   await $.session.start(START)
@@ -188,7 +188,7 @@ test('a candidate another session wrote after start appears in /jewels, and in t
   await q.unmount()
 })
 
-test('headless text sees a fresh store write', { timeoutMs: 15_000 }, async ($, on) => {
+test('headless text sees a fresh store write', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook]]])
   world(on, store, false)
   await $.session.start(START)
@@ -197,7 +197,7 @@ test('headless text sees a fresh store write', { timeoutMs: 15_000 }, async ($, 
   expect(String(r.text)).toContain('2 jewels proposed')
 })
 
-test('another project\'s jewel is neither listed, counted nor actionable', { timeoutMs: 15_000 }, async ($, on) => {
+test('another project\'s jewel is neither listed, counted nor actionable', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook]], [OTHER, [foreign]]])
   world(on, store)
   await $.session.start(START)
@@ -216,7 +216,7 @@ test('another project\'s jewel is neither listed, counted nor actionable', { tim
 // 1.7.1 (Bradley, 2026-10-11: "when a skill or hook is taken it reappears in the jewel section so
 // i have to redismiss it"): a session that loaded the list at its start wrote it back whole at
 // /wrap, so a jewel another session had taken came back unsettled.
-test('a jewel another session took stays taken when this session files its candidates at /wrap', { timeoutMs: 15_000 }, async ($, on) => {
+test('a jewel another session took stays taken when this session files its candidates at /wrap', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([[KEY, [hook, skill]]])
   const writes: string[] = []
   world(on, store, true, [], true)

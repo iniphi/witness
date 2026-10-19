@@ -15,16 +15,27 @@ export function fmtAge(ms: number): string {
 
 const overlapId = (o: Overlap): string => `${o.kind ?? 'file'}\u0000${o.path}`
 
+/** A stale read (1.15) is said and listed, never counted: `!K` stays the things two pods both wrote or intruded on. */
+export const isCounted = (o: Overlap): boolean => o.kind !== 'stale-read' && o.kind !== 'stale-theirs'
+
 /** The band's pod count: nothing when alone, `pods 2`, or `pods 2 !1` with one thing two pods share. */
 export function bandPods(pods: readonly Beat[], ov: readonly Overlap[]): string {
   if (pods.length === 0) return ''
-  const things = new Set(ov.map(overlapId)).size
+  const things = new Set(ov.filter(isCounted).map(overlapId)).size
   return things === 0 ? `pods ${pods.length}` : `pods ${pods.length} !${things}`
 }
 
-/** One overlap in words, by its kind. */
-export function overlapText(o: Overlap): string {
+/** When a stale page was read, as said: `12m ago` with a clock, else nothing. */
+const readWhen = (o: Overlap, now?: number): string =>
+  now === undefined || o.readAt === undefined ? '' : ` ${fmtAge(now - o.readAt)} ago`
+
+/** One overlap in words, by its kind; `now` dates a stale read. */
+export function overlapText(o: Overlap, now?: number): string {
   switch (o.kind ?? 'file') {
+    case 'stale-read':
+      return `${o.peerName} rewrote Notion page ${o.path} you read${readWhen(o, now)}: re-read it before working from it`
+    case 'stale-theirs':
+      return `you rewrote Notion page ${o.path} that ${o.peerName} read${readWhen(o, now)}`
     case 'notion':
       return `Notion page ${o.path} - ${o.peerName} wrote it too`
     case 'table':
@@ -48,7 +59,7 @@ export function podRows(pods: readonly Beat[], ov: readonly Overlap[], now: numb
     age: fmtAge(now - b.beatAt),
     asks: b.asks,
     goals: [...b.goals],
-    overlaps: [...new Set(ov.filter(o => o.peer === b.sessionId).map(overlapText))],
+    overlaps: [...new Set(ov.filter(o => o.peer === b.sessionId).map(o => overlapText(o, now)))],
   }))
 }
 

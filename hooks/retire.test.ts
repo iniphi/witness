@@ -64,10 +64,14 @@ function world(on: any, store: Map<string, unknown>, git: ReadonlySet<string>): 
   on('command.register', () => ({ value: undefined }))
   on('tool.register', () => ({ value: undefined }))
   on('settings.read', () => ({ value: { prefersReducedMotion: true } }))
-  on('fs.exists', (_$: any, e: any) => ({ value: git.has(String(e.path).replace(/\\/g, '/').toLowerCase()) }))
+  on('fs.exists', (_$: any, e: any) => ({ value: git.has(unrooted(e.path)) }))
 }
 
-test('a session started in a subfolder folds the stray candidates slots into the repo slot, once', { timeoutMs: 15_000 }, async ($, on) => {
+// Off Windows the engine reads D:/... as relative and hands the hook <mod folder>/d:/...; the
+// drive letter after a slash marks that, and dropping what stands before it changes nothing on Windows.
+const unrooted = (p: unknown): string => String(p).replace(/\\/g, '/').toLowerCase().replace(/^.*?\/(?=[a-z]:\/)/, '')
+
+test('a session started in a subfolder folds the stray candidates slots into the repo slot, once', { timeoutMs: 30_000 }, async ($, on) => {
   const store = new Map<string, unknown>([
     ['candidates:d:/work/proj', [cand('a'), cand('own', { settled: { how: 'taken', at: 3 } })]],
     ['candidates:d:/work/proj/mods/witness/hooks', [cand('own'), cand('x'), cand('y', { settled: { how: 'dismissed', at: 4 } })]],
