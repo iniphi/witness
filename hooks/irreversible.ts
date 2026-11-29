@@ -55,6 +55,10 @@ const PINNED_RE = /^\s*(?:(?:[\w$]+\s*\.\s*)?([\w$]+)\s*=\s*(?:'[^']*'|-?\d+(?:\
 const KEY_COLUMN = /^(?:[\w$]*_)?(?:id|uuid|pk|key|slug)$/i
 const IN_LIST_RE = /^\s*(?:[\w$]+\s*\.\s*)?[\w$]+\s+in\s*\(([^()]*)\)\s*$/i
 
+// Bradley's ruling 2026-11-01, "Quiet routine acts": an INSERT into the board table is a routine act and
+// never blushes, even when effectTables lists it. Only INSERTs; an unpinned UPDATE or DELETE there still blushes.
+export const ROUTINE_INSERTS = /^(?:[\w$]+\.)?router_inbox$/
+
 const normName = (raw: string): string => raw.replace(/\s+/g, '').toLowerCase()
 const upper = (s: string): string => s.toUpperCase().replace(/\s+/g, ' ')
 
@@ -195,7 +199,7 @@ function readStatement(masked: string, ctx: Ctx): Reading[] {
   const writes = writesIn(masked).map((w) => readWrite(w, ctx))
   const inserts = [...masked.matchAll(INSERT_RE)]
     .map((m) => normName(m[1] ?? ''))
-    .filter((t) => ctx.effectTables !== null && ctx.effectTables.test(t))
+    .filter((t) => !ROUTINE_INSERTS.test(t) && ctx.effectTables !== null && ctx.effectTables.test(t))
     .map((t): Item => ({ rung: 2, what: `INSERT into ${t}`, undo: effectsOf(t, ctx).clause, table: t }))
   return [...writes, ...inserts]
 }
@@ -240,13 +244,8 @@ function pushRung(args: string[], push: string | null): Undo | null {
       undo: 'a revert commit undoes the code, and costs a second build; the build it started is not undone (metered register)',
     }
   }
-  if (push === 'UNMETERED') {
-    return {
-      rung: 1,
-      what: 'git push',
-      undo: 'a revert commit undoes the code, not what anyone already pulled; no build is registered behind this repo (metered register)',
-    }
-  }
+  // 1.19 (Bradley 2026-11-01, "Quiet routine acts"): the register marks the repo unmetered, so a plain push is routine.
+  if (push === 'UNMETERED') return null
   return {
     rung: 2,
     what: 'git push',

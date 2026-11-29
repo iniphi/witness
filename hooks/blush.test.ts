@@ -225,9 +225,9 @@ test('the view says HAEMORRHAGE in the status while one is live, and goes red', 
 
 test('config: the four 1.7 options and effectTables, neutral by default', () => {
   const d = readConfig(undefined)
-  expect([d.pointInTimeRecovery, d.haemorrhageRows, d.lampTest, d.effectTables]).toEqual([false, 25, true, []])
-  const c = readConfig({ pointInTimeRecovery: true, haemorrhageRows: '40', lampTest: false, effectTables: 'a.b, c.*' })
-  expect([c.pointInTimeRecovery, c.haemorrhageRows, c.lampTest, c.effectTables]).toEqual([true, 40, false, ['a.b', 'c.*']])
+  expect([d.pointInTimeRecovery, d.haemorrhageRows, d.lampTest, d.effectTables]).toEqual([false, 25, false, []])
+  const c = readConfig({ pointInTimeRecovery: true, haemorrhageRows: '40', lampTest: true, effectTables: 'a.b, c.*' })
+  expect([c.pointInTimeRecovery, c.haemorrhageRows, c.lampTest, c.effectTables]).toEqual([true, 40, true, ['a.b', 'c.*']])
   expect(readConfig({ haemorrhageRows: 0 }).haemorrhageRows).toEqual(25)
   expect(readConfig({ haemorrhageRows: 'many', pointInTimeRecovery: 'maybe' }).haemorrhageRows).toEqual(25)
   expect(readConfig({ haemorrhageRows: 12 }).haemorrhageRows).toEqual(12)

@@ -10,6 +10,8 @@ import { normPath } from './classify'
 import { personRef } from './config'
 
 export const BEAT_MS = 30_000
+/** 1.19, the slow heartbeat: how often a pod beats while no other live session shares its repository. */
+export const SLOW_BEAT_MS = 300_000
 export const LIVE_MS = 120_000
 export const OVERLAP_MS = 30 * 60_000
 /** A file both this pod and another live pod wrote inside this window is a true collision (1.13.0): the red shell. */
@@ -98,6 +100,8 @@ export function makeBeat(o: {
   notion?: readonly PodWrite[]
   tables?: readonly PodWrite[]
   notionRead?: readonly PodWrite[]
+  /** 1.19: the interval this pod beats at; written only when it differs from BEAT_MS or is asked for. */
+  everyMs?: number
 }): Beat {
   const root = o.root === null ? '' : lower(o.root)
   // The Notion pages and tables written (1.2, ruled 2026-10-09): additive fields on version 1.
@@ -109,6 +113,7 @@ export function makeBeat(o: {
   }
   return {
     ...more,
+    ...(o.everyMs === undefined ? {} : { everyMs: o.everyMs }),
     format: 'witness-sonar',
     version: 1,
     sessionId: o.sessionId,
@@ -152,8 +157,11 @@ export function parseBeat(text: string): Beat | null {
     ...(Array.isArray(j.tables) ? { tables: podWrites(j.tables) } : {}),
     ...(Array.isArray(j.notionRead) ? { notionRead: podWrites(j.notionRead) } : {}),
   }
+  // 1.19: a forged or garbled interval is dropped; a real one is clamped to the slow rate.
+  const every = isNum(j.everyMs) && j.everyMs > 0 ? { everyMs: Math.min(j.everyMs, SLOW_BEAT_MS) } : {}
   return {
     ...more,
+    ...every,
     format: 'witness-sonar',
     version: 1,
     sessionId,
@@ -193,6 +201,27 @@ const podOrder = (a: Beat, b: Beat): number => {
   return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0
 }
 
+/** How long a beat stays live (1.19): LIVE_MS, plus the gap a slow beat leaves between its writes. */
+export const liveFor = (b: Beat): number => LIVE_MS + Math.max(0, (b.everyMs ?? BEAT_MS) - BEAT_MS)
+
+/** The beat interval for a pod with `companionCount` other live sessions in its repository (1.19). */
+export const beatEvery = (companionCount: number): number => (companionCount > 0 ? BEAT_MS : SLOW_BEAT_MS)
+
+/**
+ * The live pods (as livePods gives them) that share this pod's repository: the same git root, or,
+ * when this pod has none, the same folder (`repo`, lower-cased as a beat keeps it). A pod in another
+ * repository is not company. Without a root or a repo to compare, nothing is.
+ */
+export function companions(pods: readonly Beat[], self: string, root: string | null, repo?: string): Beat[] {
+  const r = root === null ? '' : lower(root)
+  const folder = repo === undefined ? '' : lower(repo)
+  return pods.filter((b) => {
+    if (b.sessionId === self) return false
+    if (r !== '') return b.root !== null && lower(b.root) === r
+    return folder !== '' && b.root === null && lower(b.repo) === folder
+  })
+}
+
 /**
  * The other pods that are live. Each session's newest beat decides (an `ended` beat is not
  * undone by an older `working` one); then stale, ended and own beats drop. Sorted by name.
@@ -204,7 +233,7 @@ export function livePods(beats: readonly Beat[], o: { now: number; self: string 
     if (seen === undefined || b.beatAt > seen.beatAt) newest.set(b.sessionId, b)
   }
   return [...newest.values()]
-    .filter((b) => b.beatAt >= o.now - LIVE_MS && b.state !== 'ended' && b.sessionId !== o.self)
+    .filter((b) => b.beatAt >= o.now - liveFor(b) && b.state !== 'ended' && b.sessionId !== o.self)
     .sort(podOrder)
 }
 

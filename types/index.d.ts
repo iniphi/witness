@@ -161,7 +161,16 @@ export type Observed = {
   at: number
   /** The turn the call fell in (witness's own turn id); absent on a call recorded before turns were kept. */
   turn?: string
+  /**
+   * 1.19: an AskUserQuestion's answers, read by question from the WHOLE result before it was trimmed
+   * (`"<question>"="<answer>"` pairs), so the fourth answer of a long dialog is citable wherever it
+   * sat. Absent on any other tool and on a call recorded before 1.19.
+   */
+  answers?: QuestionAnswer[]
 }
+
+/** One answered question of an AskUserQuestion (1.19): the question as asked, the answer as given. */
+export type QuestionAnswer = { question: string; answer: string }
 
 /** One of the user's own prompts (composer or bridge origin), kept as a witness source. */
 export type Heard = { text: string; at: number }
@@ -178,9 +187,21 @@ export type Friction = {
    * `let-through`: Bradley released a held bare write once (the spec's "logged to insights").
    * `returning-added`: he answered a hold with the RETURNING rewrite (S164: the third answer).
    */
+  /** `guarded` (1.18.1): an estate guard's PreToolUse refusal; recorded and shown, never counted toward a barnacle or a jewel. */
   /** `re-edit` (a third edit of one file) is retired since 1.1: a file under build is work, not friction; stored entries are dropped on load. */
-  kind: 'cancelled-write' | 'tool-failure' | 're-edit' | 'let-through' | 'returning-added'
-  /** What recurs: a tool name, a file path, a table. */
+  /**
+   * `weather` (1.19): a failure of the world, not the call (a CDP or screenshot timeout, a page that
+   * navigated away mid-call, a browser shutting down, a tab outside the group, a transport error such
+   * as Cloudflare or a dropped connection). Recorded and shown in the notes; never counted toward a
+   * barnacle, a regrowth or a jewel (Bradley, 2026-11-01: "weather never grows one").
+   */
+  kind: 'cancelled-write' | 'tool-failure' | 're-edit' | 'let-through' | 'returning-added' | 'guarded' | 'weather'
+  /**
+   * What recurs. Since 1.19 `<tool>|<class>` (`frictionKey` in barnacles.ts): the tool plus an error
+   * class (a SQLSTATE such as 42703, `dialog-cancel`, `transport`, `refused`, ...), so one tool with
+   * two classes grows two barnacles. Friction and barnacles stored before 1.19 carry the tool alone
+   * (a legacy key, `isLegacyKey`); `keyMatches` lets such a barnacle still wash, treat and regrow.
+   */
   key: string
   at: number
   detail: string
@@ -308,6 +329,12 @@ export type Beat = {
    * latest read, newest first, at most 20; no time window, since a page read at /start is the case.
    */
   notionRead?: PodWrite[]
+  /**
+   * 1.19, the slow heartbeat: the interval this pod is beating at, in ms (`BEAT_MS` 30 s with company
+   * in its repository, `SLOW_BEAT_MS` 5 min while alone). A reader keeps the beat live for longer
+   * when it is slow. Absent on an older beat: read as `BEAT_MS` (additive, version 1).
+   */
+  everyMs?: number
 }
 
 /**

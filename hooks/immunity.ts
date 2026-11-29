@@ -3,8 +3,9 @@
 // repair.ts (which finds the pairs) when that file passed 400 lines. Pure: no $, no clock, no
 // argument mutated.
 
-import type { Candidate, RepairDiff, RepairPair } from '../types'
+import type { Antigen, Candidate, RepairDiff, RepairPair } from '../types'
 import { cleanText } from './asks'
+import { mintableTarget } from './coverage'
 import { REPAIRS_KEPT, measured, shortTool } from './repair'
 
 const TITLE_MAX = 80
@@ -124,11 +125,20 @@ function titleOf(last: RepairPair, autoimmune: boolean): { kind: Candidate['kind
   return { kind: 'hook', title: `Check ${a.target} before sending (${a.code} ${a.kind})` }
 }
 
-/** A hook or skill proposal for each recurring epitope not already in `existing`. */
-export function pairCandidates(pairs: readonly RepairPair[], existing: readonly Candidate[], at: number): Candidate[] {
+/**
+ * A hook or skill proposal for each recurring epitope not already in `existing`. An epitope whose
+ * target names nothing worth a jewel (1.19: `$f`, `push`, a tool's own name) mints nothing, nor does
+ * one `covered` says an installed guard already stops; the pairs themselves are still kept.
+ */
+export function pairCandidates(
+  pairs: readonly RepairPair[],
+  existing: readonly Candidate[],
+  at: number,
+  covered: (a: Antigen) => boolean = () => false,
+): Candidate[] {
   const have = new Set(existing.map((c) => c.key))
   return memory(pairs)
-    .filter((g) => !have.has(`pair:${g.key}`))
+    .filter((g) => !have.has(`pair:${g.key}`) && mintableTarget(g.last.antigen) && !covered(g.last.antigen))
     .map((g) => {
       const t = titleOf(g.last, pairs.some((p) => p.key === g.key && p.autoimmune))
       return {

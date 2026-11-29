@@ -109,6 +109,9 @@ test('an unknown body value draws the nautilus, as before the rename (1.12.1)', 
   expect(await razorShows($, on)).toBe(true)
 })
 
+/** A day back from the fixtures' clock, so a barnacle's friction spans the two days 1.18 holds in code. */
+const ONE_DAY = 86_400_000
+
 // /barnacles (Bradley, 2026-10-09): what the barnacles record, and a scrub takes one off the
 // shell at once; the key is stamped so the next recurrence pass reads only newer friction.
 test('/barnacles lists what recurs, and a scrub takes the barnacle off the shell (1.1)', { timeoutMs: 30_000 }, async ($, on) => {
@@ -123,6 +126,9 @@ test('/barnacles lists what recurs, and a scrub takes the barnacle off the shell
     [
       'friction:c:/work/proj',
       [
+        // Two days each: since 1.18 a barnacle needs friction on two distinct days, held in code.
+        { kind: 'tool-failure', key: 'k1', at: 10 - ONE_DAY, detail: 'k1 failed twice in a row' },
+        { kind: 'cancelled-write', key: 'k2', at: 20 - ONE_DAY, detail: 'write cancelled at the prompt' },
         { kind: 'tool-failure', key: 'k1', at: 10, detail: 'k1 failed twice in a row' },
         { kind: 'cancelled-write', key: 'k2', at: 20, detail: 'write cancelled at the prompt' },
       ],
@@ -171,7 +177,13 @@ test('a scrubbed barnacle regrows at once when its friction is recorded again (1
   const words = 'Bash keeps failing twice in a row.'
   const store = new Map<string, unknown>([
     ['barnacles:c:/work/proj', [{ key: 'Bash', text: words, spoken: true }]],
-    ['friction:c:/work/proj', [{ kind: 'tool-failure', key: 'Bash', at: 10, detail: 'Bash failed twice in a row' }]],
+    [
+      'friction:c:/work/proj',
+      [
+        { kind: 'tool-failure', key: 'Bash', at: 10 - ONE_DAY, detail: 'Bash failed twice in a row' },
+        { kind: 'tool-failure', key: 'Bash', at: 10, detail: 'Bash failed twice in a row' },
+      ],
+    ],
   ])
   const clock = mock.clock(on, { now: 1_000_000 })
   on('model.complete', () => ({ value: { isAnswered: true, text: JSON.stringify({ barnacles: [{ key: 'Bash', text: words }] }) } }))
@@ -228,6 +240,7 @@ test('at session start a barnacle with no real friction behind it comes off, and
       'friction:c:/work/proj',
       [
         { kind: 're-edit', key: 'c:/work/proj/a.ts', at: 10, detail: 'third edit of c:/work/proj/a.ts' },
+        { kind: 'tool-failure', key: 'Bash', at: 20 - ONE_DAY, detail: 'Bash failed twice in a row' },
         { kind: 'tool-failure', key: 'Bash', at: 20, detail: 'Bash failed twice in a row' },
       ],
     ],
@@ -393,7 +406,10 @@ function unmeasuredWorld(on: any): any {
   mock.store(on, {
     'barnacles:c:/work/proj': [{ key: 'tool-failure:Bash', text: 'Bash failed twice in a row', spoken: false }],
     // The friction behind it (1.1): a barnacle with none behind it comes off at start.
-    'friction:c:/work/proj': [{ kind: 'tool-failure', key: 'tool-failure:Bash', at: 10, detail: 'Bash failed twice in a row' }],
+    'friction:c:/work/proj': [
+      { kind: 'tool-failure', key: 'tool-failure:Bash', at: 10 - ONE_DAY, detail: 'Bash failed twice in a row' },
+      { kind: 'tool-failure', key: 'tool-failure:Bash', at: 10, detail: 'Bash failed twice in a row' },
+    ],
   })
   on('model.complete', () => ({
     value: { isAnswered: true, text: '{"barnacles": [{"key": "tool-failure:Bash", "text": "Bash failed twice in a row"}]}' },

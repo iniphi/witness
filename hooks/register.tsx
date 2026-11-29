@@ -3,6 +3,7 @@ import type { Register } from 'claude-code'
 
 import type {
   Activity,
+  Antigen,
   Ask,
   Barnacle,
   Beat,
@@ -75,10 +76,13 @@ import {
   afterScrub,
   asScrubbed,
   frictionFrom,
+  frictionKey,
+  keyMatches,
   markSpoken,
   mergeBarnacles,
   nextToSpeak,
   noteFriction,
+  onTwoDays,
   parseRecur,
   realFriction,
   recurPrompt,
@@ -93,8 +97,11 @@ import { parseCostume } from './sprites'
 import {
   CONFIRM_TOOL,
   REPORT_TOOLS,
+  bearsOut,
+  parseAnswers,
   confirmDescription,
   confirmSchema,
+  CONFIRM_PAYLOAD,
   confirmAsks,
   confirmReport,
   hear,
@@ -183,7 +190,30 @@ import { calibrateAllText, jewelsList, jewelsPointer, jewelsText, JEWELS_TITLE }
 import { jewelsTree } from './jewelspane'
 import { parseRuling, ruleIn, rulingText } from './ruling'
 import { addPairs, asPairs, pairCandidates, pairsSection } from './immunity'
-import { estateCandidates } from './estate'
+import { estateCandidates, projectName } from './estate'
+import { SETTINGS_PATHS, coveredByGuard, estateOwnerName, installedGuards, ownerProject } from './coverage'
+import {
+  RULED_DESCRIPTION,
+  RULED_SCHEMA,
+  RULED_TOOL,
+  WASHED_DESCRIPTION,
+  WASHED_SCHEMA,
+  WASHED_TOOL,
+  isTriagePrompt,
+  parseRuled,
+  parseWashed,
+  resolveProject,
+  ruleAnywhere,
+  treatAll,
+  triageCounts,
+  triageProjects,
+  triagePrompt,
+  triageSummary,
+  washVerdict,
+  washedText,
+} from './triage'
+import type { ProjectSlots } from './triage'
+import type { Evidence } from './evidence'
 import {
   TREATED_DESCRIPTION,
   TREATED_SCHEMA,
@@ -198,6 +228,9 @@ import {
 import { age, cure, noteFailure } from './repair'
 import {
   BEAT_MS,
+  SLOW_BEAT_MS,
+  beatEvery,
+  companions,
   HAND_TAG,
   HAND_TEXT_MAX,
   LIVE_MS,
@@ -430,6 +463,10 @@ type Session = {
   handsSeen: string[]
   /** A sonar sweep is running; the tick must not start a second. */
   sweeping: boolean
+  /** 1.19, the slow heartbeat: the interval in force, when the last beat was written, and what it declared. */
+  beatRate: number
+  beatWrittenAt: number
+  beatDeclared: number
   /**
    * The sonar folder the fence keeps Claude's writes out of, in EVERY session with a known home,
    * the sonar on or off, headless included (the blind verifier's blocker, S170): a session with
@@ -481,6 +518,9 @@ let s: Session = {
   notionReads: [],
   handsSeen: [],
   sweeping: false,
+  beatRate: BEAT_MS,
+  beatWrittenAt: 0,
+  beatDeclared: 0,
   fenceDir: null,
   podsShown: [],
   version: null,
@@ -1084,7 +1124,7 @@ async function scanCandidates($: any, now: number, force: boolean): Promise<void
     const prompt = candidatesPrompt({
       routines: sharedRoutines([...others, mine]),
       // Session tags (1.9): the pass quotes them, and parseCandidates drops evidence from one session.
-      friction: tagFriction(s.friction, observed, selfId()),
+      friction: tagFriction(realFriction(s.friction), observed, selfId()),
       calls: callDigest(observed, undefined, sessionTag(selfId())),
       existing,
       installed,
@@ -1223,14 +1263,15 @@ async function recurBarnacles($: any): Promise<void> {
   const stored = await $.store.get(keys.barnacles)
   const stored_: Barnacle[] = Array.isArray(stored) ? (stored as Barnacle[]) : []
   // A scrubbed key's older friction is forgotten (/barnacles, 1.1): it grows back only from new friction.
-  const log = afterScrub(s.friction, asScrubbed(await $.store.get(keys.scrubbed)))
+  const log = afterScrub(realFriction(s.friction), asScrubbed(await $.store.get(keys.scrubbed)))
   // A barnacle with no real friction behind it any more comes off (1.1, Bradley 2026-10-09:
   // the third-edit barnacles were never friction), whether or not the pass runs.
-  const existing = stored_.filter(b => log.some(f => f.key === b.key))
+  const existing = stored_.filter(b => log.some(f => keyMatches(b.key, f.key)))
   let next = existing
   if (log.length > 0) {
     const r = await complete($, 'barnacles', recurPrompt(log, existing))
-    if (r.isAnswered) next = mergeBarnacles(existing, parseRecur(r.text))
+    // Two distinct days, held in code (1.18): the pass was told the rule and broke it.
+    if (r.isAnswered) next = onTwoDays(mergeBarnacles(existing, parseRecur(r.text)), log)
   }
   await $.store.set(keys.barnacles, next)
   await update($, barnaclesAtom, () => next)
@@ -1265,7 +1306,7 @@ async function treatBarnacle($: any, key: string): Promise<string> {
   if (typeof box?.text === 'string' && box.text.trim() !== '') return 'Your prompt box holds a draft; clear it, then press Treat again.'
   const pairs: RepairPair[] = await read($, repairsAtom)
   const candidates: Candidate[] = await read($, candidatesAtom)
-  const text = treatPrompt({ barnacle, friction: s.friction, pairs, candidates })
+  const text = treatPrompt({ barnacle, friction: realFriction(s.friction), pairs, candidates })
   const filled: any = await $.prompt.fill({ text, mode: 'replace' }).catch(() => null)
   if (filled === null || filled?.isFilled === false) return 'The prompt box would not take the treatment.'
   const now = await $.clock.now()
@@ -1364,22 +1405,157 @@ async function calibrateAll($: any, items: readonly Candidate[]): Promise<string
  */
 async function treated($: any, input: unknown): Promise<string> {
   const asked = parseTreated(input)
-  if (asked === null) return 'Pass { key, fix }: the barnacle key from the treat prompt and one line saying what the fix was.'
-  const list: Barnacle[] = await read($, barnaclesAtom)
-  const barnacle = list.find(b => b.key === asked.key)
+  if (asked === null) return 'Pass { key, fix }: the barnacle key from the treat prompt and one line saying what the fix was (and project, from a triage).'
+  const shell = await shellFor($, asked.project)
+  if (typeof shell === 'string') return `witness: not taken off. ${shell}`
+  const barnacle = shell.list.find(b => b.key === asked.key)
   const ledger: Ledger = await read($, ledgerAtom)
   const since = barnacle?.treating ?? Number.POSITIVE_INFINITY
   const verdict = treatVerdict(barnacle, ledger.writes.filter(w => w.at > since).length)
   if (!verdict.ok || barnacle === undefined) return `witness: not taken off. ${verdict.ok ? '' : verdict.reason}`
   const now = await $.clock.now()
-  const keys = storeKeys(s.key)
-  const next = scrub(list, asked.key)
-  await update($, barnaclesAtom, () => next)
+  await takeOff($, shell, asked.key, treatedText(barnacle, asked.fix), now)
+  await say($, 'TREATED', `${asked.key}: ${asked.fix}`, false, now + SPEAK_MS)
+  const where = shell.own ? '' : ` in ${projectName(shell.project)}`
+  return `Treated: the barnacle ${asked.key}${where} is off the shell. If its friction comes back it regrows at once and says this fix did not hold.`
+}
+
+// ---- the estate triage (1.18, ruled by Bradley 2026-10-22): one session, every project ----
+
+/** The projects the store holds a shell or jewels for, this one always among them. */
+async function estateProjects($: any): Promise<string[]> {
+  const all: string[] = await $.store.keys().catch(() => [])
+  return triageProjects([...all, storeKeys(s.key).barnacles])
+}
+
+type Shell = { project: string; own: boolean; list: Barnacle[] }
+
+/**
+ * The shell a tool names: this project's from the atom, another's read fresh from the store. A name
+ * that matches no project, or more than one, is refused and never guessed.
+ */
+async function shellFor($: any, ref: string | null): Promise<Shell | string> {
+  const project = ref === null ? s.key : resolveProject(ref, await estateProjects($))
+  if (project === null) return `No single project matches "${ref}": name it as the triage prompt did.`
+  if (project === s.key) return { project, own: true, list: await read($, barnaclesAtom) }
+  const stored = await $.store.get(storeKeys(project).barnacles).catch(() => null)
+  return { project, own: false, list: Array.isArray(stored) ? (stored as Barnacle[]) : [] }
+}
+
+/** Takes `key` off a shell and keeps `text` on its scrub record, said again if the barnacle regrows. */
+async function takeOff($: any, shell: Shell, key: string, text: string, at: number): Promise<void> {
+  const keys = storeKeys(shell.project)
+  const next = scrub(shell.list, key)
+  if (shell.own) await update($, barnaclesAtom, () => next)
   await $.store.set(keys.barnacles, next)
   const scrubbed = asScrubbed(await $.store.get(keys.scrubbed))
-  await $.store.set(keys.scrubbed, { ...scrubbed, [asked.key]: { at: now, text: treatedText(barnacle, asked.fix) } })
-  await say($, 'TREATED', `${asked.key}: ${asked.fix}`, false, now + SPEAK_MS)
-  return `Treated: the barnacle ${asked.key} is off the shell. If its friction comes back it regrows at once and says this fix did not hold.`
+  await $.store.set(keys.scrubbed, { ...scrubbed, [key]: { at, text } })
+}
+
+/** Every citation checked as confirm checks it, made at or after `since`. */
+async function citationsHold($: any, evidence: readonly Evidence[], since: number): Promise<boolean> {
+  const observed = await read($, observedAtom)
+  const heard = await read($, heardAtom)
+  return evidence.length > 0 && evidence.every(e => bearsOut(e, observed, heard, since) !== null)
+}
+
+/** The `washed` tool: off the shell on the person's answer, only for a barnacle in treatment. */
+async function washed($: any, input: unknown): Promise<string> {
+  const asked = parseWashed(input)
+  if (asked === null) return "Pass { key, evidence } (and project, from a triage): the barnacle key and the person's answer as evidence."
+  const shell = await shellFor($, asked.project)
+  if (typeof shell === 'string') return `witness: not washed. ${shell}`
+  const barnacle = shell.list.find(b => b.key === asked.key)
+  const held = barnacle?.treating !== undefined && (await citationsHold($, asked.evidence, barnacle.treating))
+  const verdict = washVerdict(barnacle, held)
+  if (!verdict.ok || barnacle === undefined) return `witness: not washed. ${verdict.ok ? '' : verdict.reason}`
+  await takeOff($, shell, asked.key, washedText(barnacle, asked.reason), await $.clock.now())
+  const where = shell.own ? '' : ` in ${projectName(shell.project)}`
+  return `Washed: the barnacle ${asked.key}${where} is off the shell. If its friction comes back it regrows at once and says the wash did not hold.`
+}
+
+/** The `ruled` tool: the person's ruling on jewels in any project, each item on its own evidence. */
+async function ruled($: any, input: unknown): Promise<string> {
+  const items = parseRuled(input)
+  if (items.length === 0) return "Pass { items: [{ project, key, how, evidence }] }: how is built or dismissed, and the evidence is the person's answer."
+  const now = await $.clock.now()
+  const projects = await estateProjects($)
+  const lines: string[] = []
+  for (const item of items) {
+    const project = item.project === null ? s.key : resolveProject(item.project, projects)
+    if (project === null) {
+      lines.push(`No single project matches "${item.project}": ${item.key} not ruled.`)
+      continue
+    }
+    const label = project === s.key ? '' : `${projectName(project)}: `
+    if (!(await citationsHold($, item.evidence, 0))) {
+      lines.push(`${label}Not ruled: ${item.key}: the evidence did not check out (cite the person's answer).`)
+      continue
+    }
+    const key = storeKeys(project).candidates
+    const stored = await $.store.get(key).catch(() => null)
+    const fresh: Candidate[] = Array.isArray(stored) ? (stored as Candidate[]) : project === s.key ? await read($, candidatesAtom) : []
+    const r = ruleAnywhere(fresh, item.key, item.how, now)
+    if (r.changed) {
+      await $.store.set(key, r.next)
+      if (project === s.key) await update($, candidatesAtom, () => r.next)
+    }
+    lines.push(`${label}${r.line}`)
+  }
+  return lines.join('\n')
+}
+
+/** A project's friction from the store: its archive and every session's slot, merged. */
+async function frictionOf($: any, project: string, keys: readonly string[]): Promise<Friction[]> {
+  const lists: Friction[][] = [asFrictionList(await $.store.get(storeKeys(project).friction).catch(() => null))]
+  for (const k of keys.filter(x => x.startsWith(frictionPrefix(project)))) {
+    const slot = asFrictionSlot(await $.store.get(k).catch(() => null))
+    if (slot !== null) lists.push(stampSession(slot.entries, slot.sessionId))
+  }
+  return realFriction(mergeFriction(lists))
+}
+
+/** Every project's slots, read fresh: this project's shell and friction from memory, the rest from the store. */
+async function estateSlots($: any): Promise<ProjectSlots[]> {
+  const keys: string[] = await $.store.keys().catch(() => [])
+  const out: ProjectSlots[] = []
+  for (const project of triageProjects([...keys, storeKeys(s.key).barnacles])) {
+    if (project === s.key) {
+      out.push({ project, barnacles: await read($, barnaclesAtom), candidates: await freshCandidates($), friction: realFriction(s.friction) })
+      continue
+    }
+    const shell = await $.store.get(storeKeys(project).barnacles).catch(() => null)
+    const gems = await $.store.get(storeKeys(project).candidates).catch(() => null)
+    out.push({
+      project,
+      barnacles: Array.isArray(shell) ? (shell as Barnacle[]) : [],
+      candidates: Array.isArray(gems) ? (gems as Candidate[]) : [],
+      friction: await frictionOf($, project, keys),
+    })
+  }
+  return out
+}
+
+/**
+ * Triage all (`/barnacles all`, or the pane's button): every project's barnacles and jewels in the
+ * prompt box as one ask, never over a draft. Once the box took it, every listed barnacle is put in
+ * treatment in its own project's slot; no jewel is settled and nothing comes off a shell here.
+ */
+async function triageAll($: any): Promise<string> {
+  const box: any = await $.prompt.read().catch(() => ({ text: '' }))
+  if (typeof box?.text === 'string' && box.text.trim() !== '') return 'Your prompt box holds a draft; clear it, then ask for the triage again.'
+  const slots = await estateSlots($)
+  const n = triageCounts(slots)
+  if (n.barnacles + n.waiting + n.taken === 0) return 'Nothing to triage: no barnacle on any shell, and no jewel waiting or taken unruled, in any project.'
+  const filled: any = await $.prompt.fill({ text: triagePrompt(slots, estate()), mode: 'replace' }).catch(() => null)
+  if (filled === null || filled?.isFilled === false) return 'The prompt box would not take the triage.'
+  const now = await $.clock.now()
+  for (const slot of slots.filter(x => x.barnacles.length > 0)) {
+    const next = treatAll(slot.barnacles, now)
+    await $.store.set(storeKeys(slot.project).barnacles, next)
+    if (slot.project === s.key) await update($, barnaclesAtom, () => next)
+  }
+  return `The triage is in your prompt box: ${triageSummary(n)}. Every listed barnacle is now in treatment; send it.`
 }
 
 /**
@@ -1388,11 +1564,11 @@ async function treated($: any, input: unknown): Promise<string> {
  * old words, unspoken, its scrub lifted so the recurrence pass sees the whole history again.
  */
 async function regrowBarnacles($: any, found: readonly Friction[]): Promise<void> {
-  if (found.length === 0) return
+  if (realFriction([...found]).length === 0) return
   const keys = storeKeys(s.key)
   const scrubbed = asScrubbed(await $.store.get(keys.scrubbed))
   const shell: Barnacle[] = await read($, barnaclesAtom)
-  const back = found
+  const back = realFriction([...found])
     .map(f => regrown(scrubbed, f))
     .filter((b): b is Barnacle => b !== null && !shell.some(x => x.key === b.key))
     .filter((b, i, all) => all.findIndex(x => x.key === b.key) === i)
@@ -1450,10 +1626,55 @@ async function keepPairs($: any, fresh: readonly RepairPair[], at: number): Prom
   await $.store.set(keys.repairs, next)
   await update($, repairsAtom, () => next)
   const existing: Candidate[] = await freshCandidates($)
-  const minted = pairCandidates(next, existing, at)
-  const estate = await estateMinted($, next, [...existing, ...minted], at).catch(() => [])
+  const guards = await guardsInstalled($)
+  const covered = (a: Antigen): boolean => coveredByGuard(a, guards)
+  const minted = pairCandidates(next, existing, at, covered)
+  const estate = await estateMinted($, next, [...existing, ...minted], at, covered).catch(() => [])
   if (minted.length === 0 && estate.length === 0) return
-  await persistCandidates($, mergeCandidates(existing, [...minted, ...estate]))
+  const mine = await storeEstateJewels($, estate)
+  await persistCandidates($, mergeCandidates(existing, [...minted, ...mine]))
+}
+
+/** The estate guards the settings files wire, read once a session (a failed read is no file). */
+let guardsRead: { id: string; guards: Set<string> } | null = null
+async function guardsInstalled($: any): Promise<Set<string>> {
+  const id = `${selfId()}@${s.startedAt}`
+  if (guardsRead !== null && guardsRead.id === id) return guardsRead.guards
+  const texts: string[] = []
+  for (const path of SETTINGS_PATHS(await homeDir($).catch(() => undefined))) {
+    try {
+      if ((await $.fs.exists(path)) !== true) continue
+      const text: unknown = await $.fs.read(path)
+      if (typeof text === 'string') texts.push(text)
+    } catch {
+      // No file: no guard learned from it.
+    }
+  }
+  const guards = installedGuards(texts)
+  guardsRead = { id, guards }
+  return guards
+}
+
+/**
+ * New estate: jewels go to the estate tooling owner's slot (the estateOwner setting, else the repository
+ * holding the mod's own source), not the pod that first
+ * saw the recurrence (1.19). Returns the ones that stay in this project's slot: all of them when
+ * the owner is this project, unknown, or its slot cannot be written. Jewels already stored
+ * elsewhere are never moved.
+ */
+async function storeEstateJewels($: any, estate: readonly Candidate[]): Promise<Candidate[]> {
+  if (estate.length === 0) return []
+  const all: string[] = await $.store.keys().catch(() => [])
+  const owner = ownerProject(all, estateOwnerName(s.config.estateOwner, pluginRoot($)))
+  if (owner === null || owner.toLowerCase() === s.key.toLowerCase()) return [...estate]
+  const slot = `candidates:${owner}`
+  try {
+    const stored = await $.store.get(slot)
+    await $.store.set(slot, mergeCandidatesByKey(Array.isArray(stored) ? (stored as Candidate[]) : [], estate))
+    return []
+  } catch {
+    return [...estate]
+  }
 }
 
 /**
@@ -1461,7 +1682,13 @@ async function keepPairs($: any, fresh: readonly RepairPair[], at: number): Prom
  * project's as just kept. An epitope cured in two or more projects becomes a managed-settings
  * hook candidate here, unless some project's slot already holds it.
  */
-async function estateMinted($: any, mine: readonly RepairPair[], existing: readonly Candidate[], at: number): Promise<Candidate[]> {
+async function estateMinted(
+  $: any,
+  mine: readonly RepairPair[],
+  existing: readonly Candidate[],
+  at: number,
+  covered: (a: Antigen) => boolean = () => false,
+): Promise<Candidate[]> {
   const all: string[] = await $.store.keys().catch(() => [])
   const own = storeKeys(s.key)
   const slots: Record<string, RepairPair[]> = { [s.key]: [...mine] }
@@ -1473,7 +1700,7 @@ async function estateMinted($: any, mine: readonly RepairPair[], existing: reado
       if (Array.isArray(stored)) elsewhere.push(...(stored as Candidate[]).filter(c => typeof c?.key === 'string'))
     }
   }
-  return estateCandidates(slots, elsewhere, at)
+  return estateCandidates(slots, elsewhere, at, covered)
 }
 
 /** End of watch: the print into the open session log, the undone carried forward. */
@@ -1547,7 +1774,7 @@ async function tackle($: any): Promise<string> {
  */
 async function confirm($: any, input: unknown): Promise<string> {
   const items = parseItems(input)
-  if (items.length === 0) return 'Nothing to confirm: pass items of { ask, evidence: [...] }.'
+  if (items.length === 0) return `Nothing to confirm: ${CONFIRM_PAYLOAD}.`
   const now = await $.clock.now()
   const observed = await read($, observedAtom)
   const heard = await read($, heardAtom)
@@ -1656,8 +1883,10 @@ async function writeBeat($: any, now: number): Promise<void> {
     notion: recentTargets(ledger.writes, now, 'notion'),
     tables: recentTargets(ledger.writes, now, 'sql'),
     notionRead: s.notionReads,
+    everyMs: s.beatRate,
   })
   await $.fs.write(beatPath(s.sonarDir, now, s.sessionId), beatFile(beat))
+  setSession({ beatWrittenAt: now, beatDeclared: s.beatRate })
 }
 
 /** Every heartbeat written lately, today's and yesterday's folders; a stale or unreadable file is skipped. */
@@ -1668,7 +1897,7 @@ async function readBeats($: any, now: number): Promise<Beat[]> {
     const entries: any[] = await $.fs.list(dir).catch(() => [])
     for (const entry of entries) {
       if (entry?.kind !== 'file' || !String(entry.name).endsWith('.json')) continue
-      if (entry.mtimeMs > 0 && now - entry.mtimeMs > LIVE_MS) continue
+      if (entry.mtimeMs > 0 && now - entry.mtimeMs > LIVE_MS + SLOW_BEAT_MS - BEAT_MS) continue
       const text: string | null = await $.fs.read(`${dir}/${entry.name}`).catch(() => null)
       const beat = text === null ? null : parseBeat(text)
       if (beat !== null) out.push(beat)
@@ -1688,8 +1917,11 @@ async function sonarTick($: any): Promise<void> {
     // A resume moves the id without an event (F9): the sweep is where an idle pod notices.
     await followId($).catch(() => undefined)
     const now = await $.clock.now()
-    await writeBeat($, now)
+    // 1.19: every tick listens; this pod beats every tick with company, every SLOW_BEAT_MS alone.
     const pods = livePods(await readBeats($, now), { now, self: s.sessionId })
+    const rate = beatEvery(companions(pods, s.sessionId, s.root, s.cwd).length)
+    setSession({ beatRate: rate })
+    if (rate === BEAT_MS || s.beatDeclared !== rate || now - s.beatWrittenAt >= SLOW_BEAT_MS) await writeBeat($, now)
     const ledger: Ledger = await read($, ledgerAtom)
     const mine = recentWrites(ledger.writes, now)
     // The same file, the same Notion page or table, and a write inside another live pod's
@@ -1917,7 +2149,7 @@ async function holdWrite($: any, e: any): Promise<{ pass: boolean; e: any; reaso
   }
   // Every answer but a cancel is noted here; a cancel is noted by the deny's classification.
   const noted = (kind: Friction['kind']): void => {
-    const f: Friction = { kind, key: String(e.tool), at: now, detail: askText(e.query).slice(0, 160), session: selfId() }
+    const f: Friction = { kind, key: frictionKey(String(e.tool), 'hold'), at: now, detail: askText(e.query).slice(0, 160), session: selfId() }
     setSession({ friction: noteFriction(s.friction, f) })
   }
   if (answer === ADD && fixed !== null) {
@@ -1966,6 +2198,8 @@ async function recordRun($: any, e: any, ran: any): Promise<void> {
     agent: subagent,
     at: now,
     turn: String(turnId),
+    // 1.19: an AskUserQuestion's answers are read by question from the whole result, before observe() trims it.
+    ...(String(tool) === 'AskUserQuestion' ? { answers: parseAnswers(resultText) } : {}),
   }
   await update($, observedAtom, log => observe(log, seen))
   // Friction is the main session's own: a sub-agent's failures, interleaved across agents,
@@ -2251,7 +2485,7 @@ async function afterAgentReport($: any, claimId: string, answer: string): Promis
 /** A slash command's arguments can carry an ask (`/task fix the walker`); the command name cannot. */
 function askableText(text: string): string {
   const t = text.trim()
-  if (isTacklePrompt(t) || isWrapReadPrompt(t) || isTreatPrompt(t)) return ''
+  if (isTacklePrompt(t) || isWrapReadPrompt(t) || isTreatPrompt(t) || isTriagePrompt(t)) return ''
   // What he quoted or pasted is not what he asked (seen live, S166).
   if (!t.startsWith('/')) return withoutQuoted(t).trim()
   const rest = withoutQuoted(t.replace(/^\/\S+\s*/, '')).trim()
@@ -2323,7 +2557,7 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: 'witness', description: 'Witness: who Naut is, what it is watching now, and what is new in 1.3' })
     await $.command.register({
       name: 'barnacles',
-      description: 'Witness: what the barnacles on the shell record, and scrub them off',
+      description: "Witness: what the barnacles on the shell record, to treat or wash; /barnacles all triages every project's barnacles and jewels in one session",
     })
     // 1.6: the proposed hooks and skills in their own pane.
     await $.command.register({ name: 'jewels', description: 'Witness: the hooks and skills the witness proposes, to take or dismiss; /jewels taken lists, /jewels built N or dismissed N rules' })
@@ -2336,6 +2570,9 @@ export const register: Register = (on, options) => {
       .catch(() => undefined)
     // Treat (1.2): the session reports an accepted fix has landed; the witness checks before it believes.
     await $.tool.register({ name: 'treated', description: TREATED_DESCRIPTION, inputSchema: TREATED_SCHEMA }).catch(() => undefined)
+    // The estate triage (1.18): a wash and a jewel ruling, in any project, on the person's answer.
+    await $.tool.register({ name: 'washed', description: WASHED_DESCRIPTION, inputSchema: WASHED_SCHEMA }).catch(() => undefined)
+    await $.tool.register({ name: 'ruled', description: RULED_DESCRIPTION, inputSchema: RULED_SCHEMA }).catch(() => undefined)
     await loadStored($, now)
     if (!e.isInteractive) return next(e)
     // The lamp test (1.7): the whole creature red for a moment, no bubble, to prove the red channel.
@@ -2442,6 +2679,11 @@ export const register: Register = (on, options) => {
       if (e.agentId !== undefined) return { deny: 'witness: a subagent may not take a barnacle off; the main session reports a treated fix.' }
       const { tool: _t, tool_use_id: _u, agentId: _a, ...input } = e
       return { result: await treated($, input) }
+    }
+    if (e.tool === WASHED_TOOL || e.tool === RULED_TOOL) {
+      if (e.agentId !== undefined) return { deny: 'witness: a subagent may not wash a barnacle or rule a jewel; the main session does, on the person\'s answer.' }
+      const { tool: _t, tool_use_id: _u, agentId: _a, ...input } = e
+      return { result: e.tool === WASHED_TOOL ? await washed($, input) : await ruled($, input) }
     }
     if (e.tool === HAND_TOOL) {
       if (e.agentId !== undefined) return { deny: SUBAGENT_HAND }
@@ -2649,7 +2891,9 @@ export const register: Register = (on, options) => {
   })
 
   // /barnacles: the problems the barnacles record, each with a scrub (1.1, Bradley 2026-10-09).
-  on('command.run', { command: 'barnacles' }, async $ => {
+  on('command.run', { command: 'barnacles' }, async ($, e) => {
+    // 1.18: `/barnacles all` is the estate triage, every project's barnacles and jewels at once.
+    if (String(e?.args ?? '').trim().toLowerCase() === 'all') return { text: await triageAll($) }
     const list: Barnacle[] = await read($, barnaclesAtom)
     const pairs: RepairPair[] = await read($, repairsAtom)
     const gems = unsettled(await read($, candidatesAtom))
@@ -2709,9 +2953,10 @@ export const register: Register = (on, options) => {
     const onScrub = (key: string) => scrubBarnacles($, key)
     const onScrubAll = () => scrubBarnacles($, null)
     const onTreat = async (key: string) => $.ui.toast(await treatBarnacle($, key))
+    const onTriageAll = async () => $.ui.toast(await triageAll($))
     // The candidates live in /jewels (1.6); this pane only points there.
     const pointer = jewelsPointer((await budgetedJewels($, await freshCandidates($))).shown)
-    return barnaclesTree($.ui.resolve(e), list, onScrub, onScrubAll, pairs, onTreat, pointer)
+    return barnaclesTree($.ui.resolve(e), list, onScrub, onScrubAll, pairs, onTreat, pointer, onTriageAll)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {

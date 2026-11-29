@@ -9,6 +9,7 @@
 // On demand only: nothing runs at /close or /start, and the witness makes no model call. Pure.
 
 import type { Barnacle, Candidate, Friction, RepairPair } from '../types'
+import { keyMatches, keyTool } from './barnacles'
 import { pairLine } from './immunity'
 
 export const TREAT_HEADER = 'Treat a barnacle the witness keeps on its shell:'
@@ -21,13 +22,15 @@ const day = (at: number): string => (Number.isFinite(at) ? new Date(at).toISOStr
 
 /** Repair pairs that concern the barnacle's key: the same tool, the same epitope, or the same target. */
 export function relatedPairs(key: string, pairs: readonly RepairPair[]): RepairPair[] {
-  return pairs.filter(p => p.antigen.tool === key || p.key === key || p.antigen.target === key)
+  // 1.19: a barnacle key is `<tool>|<class>` (or a legacy tool alone), so a pair on its tool belongs to it.
+  const tool = keyTool(key)
+  return pairs.filter(p => p.antigen.tool === tool || p.key === key || p.antigen.target === key)
 }
 
 /** Candidates already proposed for it: a pair candidate on one of its pairs, or one naming the key. */
 export function relatedCandidates(key: string, candidates: readonly Candidate[], pairs: readonly RepairPair[]): Candidate[] {
   const pairKeys = new Set(relatedPairs(key, pairs).map(p => `pair:${p.key}`))
-  return candidates.filter(c => pairKeys.has(c.key) || `${c.title} ${c.evidence}`.includes(key))
+  return candidates.filter(c => pairKeys.has(c.key) || `${c.title} ${c.evidence}`.includes(keyTool(key)))
 }
 
 const section = (title: string, lines: readonly string[]): string[] => [title, ...(lines.length > 0 ? lines : ['- (none)']), '']
@@ -41,7 +44,7 @@ export function treatPrompt(o: {
 }): string {
   const { key, text } = o.barnacle
   const records = o.friction
-    .filter(f => f.key === key)
+    .filter(f => keyMatches(key, f.key))
     .slice(-MAX_TREAT_RECORDS)
     .map(f => `- ${day(f.at)} ${f.kind}: ${oneLine(f.detail)}`)
   const pairs = relatedPairs(key, o.pairs).slice(-6).map(p => `- ${pairLine(p)}`)
@@ -62,14 +65,18 @@ export function treatPrompt(o: {
 /** The witness's own prompt, sent from the box: not mined for asks (its evidence is not the person's ask). */
 export const isTreatPrompt = (text: string): boolean => text.trimStart().startsWith(TREAT_HEADER)
 
-/** The treated tool's input: a key and a one-line fix, both present. */
-export function parseTreated(input: unknown): { key: string; fix: string } | null {
+/**
+ * The treated tool's input: a key and a one-line fix, both present, and the project whose shell it
+ * is on when that is not the session's own (1.18, the estate triage); null project means this one.
+ */
+export function parseTreated(input: unknown): { key: string; fix: string; project: string | null } | null {
   if (input === null || typeof input !== 'object') return null
-  const { key, fix } = input as Record<string, unknown>
+  const { key, fix, project } = input as Record<string, unknown>
   if (typeof key !== 'string' || typeof fix !== 'string') return null
   const k = key.trim()
   const f = oneLine(fix).slice(0, FIX_MAX)
-  return k === '' || f === '' ? null : { key: k, fix: f }
+  const p = typeof project === 'string' && project.trim() !== '' ? project.trim() : null
+  return k === '' || f === '' ? null : { key: k, fix: f, project: p }
 }
 
 /** The shell with the barnacle `key` put in treatment at `at`; a new list. */
@@ -95,11 +102,12 @@ export function treatVerdict(barnacle: Barnacle | undefined, writesSince: number
 export const treatedText = (b: Barnacle, fix: string): string => `${oneLine(b.text)} The fix did not hold: ${oneLine(fix)}`
 
 export const TREATED_DESCRIPTION =
-  'Witness: take a barnacle off the shell once its fix has landed. Only for a barnacle the person put in treatment from /barnacles (the Treat button), and only after the fix the person accepted was written. `key` is the barnacle key from the treat prompt; `fix` is one line saying what the fix was. If the same friction recurs, the barnacle grows back and says the fix did not hold.'
+  "Witness: take a barnacle off the shell once its fix has landed. Only for a barnacle the person put in treatment from /barnacles (the Treat button, or triage all), and only after the fix the person accepted was written. `key` is the barnacle key from the treat or triage prompt; `fix` is one line saying what the fix was; `project` names another project's shell, from a triage (omit it for this session's own). If the same friction recurs, the barnacle grows back and says the fix did not hold."
 
 export const TREATED_SCHEMA = {
   type: 'object',
   properties: {
+    project: { type: 'string', description: "From a triage only: the project as the triage prompt names it (103_brand); omit for this session's own project." },
     key: { type: 'string', description: 'The barnacle key, exactly as the treat prompt gave it.' },
     fix: { type: 'string', description: 'One line: what the fix was (the hook, rule, skill line or change that landed).' },
   },

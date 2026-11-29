@@ -545,6 +545,7 @@ export function barnaclesTree(
   pairs: readonly RepairPair[] = [],
   onTreat: ((key: string) => unknown) | null = null,
   jewelsPointer: string | null = null,
+  onTriageAll: (() => unknown) | null = null,
 ): any {
   const { Box, Button, Text } = t
   // The repair pairs (1.2): a failed call and the call that cured it, newest first. Since 1.11.2
@@ -561,6 +562,11 @@ export function barnaclesTree(
             Friction that recurs across sessions. Treat one: the session proposes a fix. Wash one off: a false alarm.
           </Text>
         </Box>
+        {onTriageAll !== null && (
+          <Box flexShrink={0} marginLeft={2}>
+            <Button key="triage-all" label="triage all" plain onPress={() => onTriageAll()} />
+          </Box>
+        )}
         {barnacles.length > 0 && (
           <Box flexShrink={0} marginLeft={2}>
             <Button key="scrub-all" label="wash all" variant="primary" onPress={() => onScrubAll()} />

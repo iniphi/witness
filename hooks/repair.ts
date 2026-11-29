@@ -95,6 +95,22 @@ function fullLine(input: unknown): string {
   }
 }
 
+/**
+ * The call's SHAPE: the sorted top-level argument names of an object input, `{a,b}`. Kept apart
+ * from fullLine so targetsOf and the id scans never see it; it joins only the text a pair's diff
+ * compares, so an argument ADDED (content_updates, offset) is a content diff, not weather.
+ */
+export function shapeOf(input: unknown): string {
+  return isObj(input) ? `{${Object.keys(input).sort().join(',')}}` : ''
+}
+
+/** The text a repair pair's diff compares: the line plus the call's shape. */
+function diffLine(input: unknown): string {
+  const line = fullLine(input)
+  const shape = shapeOf(input)
+  return shape === '' ? line : `${line} ${shape}`
+}
+
 /** A call's input as one line of at most PAIR_TEXT_MAX characters. */
 export const inputLine = (input: unknown): string => fullLine(input).slice(0, PAIR_TEXT_MAX)
 
@@ -214,6 +230,35 @@ function whereOf(c: CallText, state: string | null): Where {
 
 const firstLine = (text: string): string => text.split(/\r?\n/).map(cleanText).find((l) => l !== '') ?? ''
 
+const Q = '[\'"`]'
+const NAME = '([A-Za-z_][\\w.-]*)'
+const PARAM_RES: readonly RegExp[] = [
+  new RegExp(`\\bpath\\\\?"?\\s*:\\s*\\[\\s*\\\\?${Q}${NAME}`, 'i'),
+  new RegExp(`(?:unrecognized|unexpected|unknown|extra)\\s+(?:key|field|param(?:eter)?|propert(?:y|ies)|argument)(?:\\(s\\)|s)?[^'"\`\\n]{0,30}?${Q}${NAME}`, 'i'),
+  new RegExp(`(?:invalid|missing|required)\\s+(?:input\\s+)?(?:for\\s+)?(?:parameter|param|field|property|argument)\\s*:?\\s*${Q}?${NAME}`, 'i'),
+  new RegExp(`(?:parameter|param|field|property|argument)\\s+${Q}?${NAME}${Q}?\\s+(?:is|must|type|was|has|should|expected|invalid|required|not)`, 'i'),
+  new RegExp(`${Q}${NAME}${Q}\\s*(?:is required|is missing|must be|should be|is not allowed|is invalid|expected)`, 'i'),
+  new RegExp(`(?:parameter|field|param)\\s*${Q}${NAME}${Q}`, 'i'),
+]
+
+/** The offending parameter an InputValidationError-style text names, or null. */
+export function paramOf(text: string): string | null {
+  for (const re of PARAM_RES) {
+    const p = re.exec(text)?.[1]
+    if (p !== undefined && p !== '') return p.toLowerCase()
+  }
+  return null
+}
+
+const RAISED_PASS_RE = /\bP0001:\s+[A-Z][A-Z0-9_]*\s+PASS\s+(\d+)\/(\d+)(?!\d)/
+
+/** True for a P0001 whose message reads `<NAME> PASS n/m` with n equal to m: the estate's passing rollback-by-raise test. */
+export function isRaisedPass(code: string, text: string): boolean {
+  if (code !== 'P0001') return false
+  const m = RAISED_PASS_RE.exec(text)
+  return m !== null && m[1] === m[2]
+}
+
 /** What failed and on what: the antigen of one failing call. */
 export function antigenOf(c: CallText): Antigen {
   // An MCP error arrives JSON-escaped, `column \"ask\" does not exist`: any run of backslashes before
@@ -223,6 +268,12 @@ export function antigenOf(c: CallText): Antigen {
   const state = sqlState(text)
   const code = state ?? errorClass(text)
   const where = whereOf({ ...c, resultText: text }, state)
+  if (code === 'validation') {
+    // Keyed by the offending parameter, not the page: the same shape error on another page recurs.
+    const param = paramOf(text)
+    const target = param === null ? c.tool : `${c.tool}:${param}`
+    return { tool: c.tool, code, kind: kindOf(code), target, fragment: cut(param ?? where.fragment, FRAGMENT_MAX), reason: cut(firstLine(text), REASON_MAX) }
+  }
   return {
     tool: c.tool,
     code,
@@ -254,13 +305,20 @@ export function noteFailure(opens: readonly OpenFailure[], c: CallText & { at: n
   // A shell command that failed with no known error on nothing it names is exploration (a grep
   // that found nothing), not an antigen: as a pair it would be cured by the next `ls` (the blind
   // verifier, S170). Bradley 2026-10-09: "a shell command that fails once is often exploration".
-  if (SHELLS.has(c.tool) && antigen.code === 'other' && antigen.target === c.tool) return opens.map(clone)
+  // Widened from code `other` to any code (2026-10-21 calibration, jewel 3): a classified failure
+  // (`not-found`) whose target fell back to the tool name names nothing either, and the next shell
+  // call would "cure" it ("Check Bash before sending (not-found not-found)").
+  // A guard's refusal (`refused`) stays: it is the autoimmune signal, not exploration (two existing tests pin it).
+  if (SHELLS.has(c.tool) && antigen.code !== 'refused' && antigen.target === c.tool) return opens.map(clone)
+  // A rollback-by-raise test that passed (`<NAME> PASS n/n`, SQLSTATE P0001) is a pass, not a
+  // failure (2026-10-21 calibration, jewel 1).
+  if (isRaisedPass(antigen.code, String(c.resultText ?? ''))) return opens.map(clone)
   const key = epitope(antigen)
   const line = inputLine(c.input)
   const cost = estTokens(line, String(c.resultText ?? ''))
   const reread = measured(c.context)
   const touched = unique([...targetsOf(c), antigen.target])
-  const last = { lastTool: c.tool, lastInput: line, lastFull: fullLine(c.input), lastAt: c.at, since: 0 }
+  const last = { lastTool: c.tool, lastInput: line, lastFull: diffLine(c.input), lastAt: c.at, since: 0 }
   const kept = opens.map(clone)
   if (!kept.some((o) => o.key === key)) {
     const fresh: OpenFailure = { key, antigen, targets: touched, attempts: 1, cost, firstAt: c.at, write: writes(c), ...last }
@@ -373,10 +431,11 @@ export function cure(
 ): { opens: OpenFailure[]; pairs: RepairPair[] } {
   const full = fullLine(c.input)
   const line = full.slice(0, PAIR_TEXT_MAX)
+  const curedFull = diffLine(c.input)
   const probe = { tool: c.tool, line: full, targets: targetsOf(c), writes: writes(c) }
   const landed = opens.map((o) => hits(o, probe))
   return {
     opens: opens.filter((_, i) => !landed[i]).map(clone),
-    pairs: opens.filter((_, i) => landed[i]).map((o) => pairOf(o, c.tool, line, c.at, full)),
+    pairs: opens.filter((_, i) => landed[i]).map((o) => pairOf(o, c.tool, line, c.at, curedFull)),
   }
 }

@@ -37,7 +37,7 @@ const inks = async (band: any, color: string): Promise<number> =>
   (await band.findAll({ type: 'Text' })).filter((t: any) => t.props.color === color).length
 const said = async (band: any, text: RegExp): Promise<number> => (await band.findAll({ type: 'Text', text })).length
 
-test('the lamp test shows the whole creature red for 1500 ms at session start, with no bubble, then clears', { timeoutMs: 30_000 }, async ($, on) => {
+test('the lamp test shows the whole creature red for 1500 ms at session start, with no bubble, then clears (lampTest on; off by default since 1.19)', { timeoutMs: 30_000, options: { lampTest: true } }, async ($, on) => {
   const clock = world(on, () => ({ text: '[]' }))
   await $.session.start(START)
   let band = await $.ui.mount(PROPS)

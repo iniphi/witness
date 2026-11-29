@@ -11,6 +11,7 @@
 
 import type { Candidate, Friction, Observed, Spoken } from '../types'
 import { cleanText, normalise, parseJsonObject } from './asks'
+import { tidyDetail } from './barnacles'
 import { GAP_CHARS, GAP_WHY, MAX_GAP_CANDIDATES, hasProcedureShape, isTestAfterEditHook } from './charter'
 
 export const SPOKEN_CAP = 60
@@ -52,10 +53,14 @@ export function noteHeard(log: readonly Spoken[], said: Spoken): Spoken[] {
 
 function frictionLine(f: Friction): string {
   const key = one(f.key, 120)
-  const detail = one(f.detail, 160)
+  const detail = one(tidyDetail(f.key, f.detail), 160)
   switch (f.kind) {
     case 'cancelled-write':
       return `- held or cancelled write: ${key} - ${detail}`
+    case 'guarded':
+      return `- guard refused (working as designed): ${key} - ${detail}`
+    case 'weather':
+      return `- weather (not counted): ${key} - ${detail}`
     case 'let-through':
       return `- let through once: ${key} - ${detail}`
     case 'returning-added':
@@ -125,14 +130,43 @@ const turnPart = (tag: string | undefined): string | undefined => (tag === undef
  */
 export function callDigest(observed: readonly Observed[], max = DIGEST_CALLS, session?: string): string[] {
   const tags = turnTagMap(observed)
-  return observed
-    .filter(o => !o.agent)
+  const main = observed.filter(o => !o.agent)
+  const ruleWorking = commitMessageWrites(main)
+  return main
+    .filter(o => !ruleWorking.has(o))
     .slice(-max)
     .map(o => {
       const turn = o.turn === undefined ? undefined : tags.get(o.turn)
       const tag = session === undefined ? turn : sessionTagged(session, turnPart(turn))
       return tagged(tag, one(`${o.tool}: ${o.input}`, DIGEST_CHARS))
     })
+}
+
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
+const COMMIT_FILE_RE = /\bgit\b[^\n]*\bcommit\b[^\n]*(?:\s-F\b|\s--file\b)/
+
+/**
+ * The Writes that are the no-heredoc rule working (a jewel calibration, 2026-10-19): commit
+ * messages go through Write and then `git commit -F`, so a Write whose file the NEXT shell call
+ * commits from is not a step of any procedure, and counting it made one jewel look like two
+ * sessions. Matched by file name, since the two calls spell the path differently.
+ */
+function commitMessageWrites(main: readonly Observed[]): Set<Observed> {
+  const out = new Set<Observed>()
+  main.forEach((o, i) => {
+    if (o.tool !== 'Write') return
+    const name = (o.input.split(/[\\/]/).pop() ?? '').trim().toLowerCase()
+    const next = main.slice(i + 1).find(x => SHELL_TOOLS.has(x.tool))
+    if (name === '' || next === undefined || !COMMIT_FILE_RE.test(next.input)) return
+    if (namesFile(next.input.toLowerCase(), name)) out.add(o)
+  })
+  return out
+}
+
+/** `name` appears in `command` as a whole path segment, not inside a longer name. */
+const namesFile = (command: string, name: string): boolean => {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[\\\\/\\s"'=])${escaped}(?=$|[\\s"';])`).test(command)
 }
 
 /** Friction with the session and turn it fell in, when known. */
@@ -278,7 +312,7 @@ export function candidatesPrompt(o: {
   const dismissed = (o.dismissed ?? []).slice(0, 40)
   const friction = o.friction.slice(-60).map(f => {
     const tag = (f as TaggedFriction).tag
-    return `- ${tagged(tag, `${f.kind} ${one(f.key, 80)}: ${one(f.detail, 100)}`)}`
+    return `- ${tagged(tag, `${f.kind} ${one(f.key, 80)}: ${one(tidyDetail(f.key, f.detail), 100)}`)}`
   })
   const scripts = (o.scripts ?? []).slice(0, MAX_SCRIPTS).map(x => `- scripts/${x.name}${x.summary === '' ? '' : `: ${one(x.summary, SCRIPT_SUMMARY)}`}`)
   let room = MAX_HEADINGS
@@ -304,6 +338,7 @@ export function candidatesPrompt(o: {
     'Calls and friction carry a tag such as [s3f2a t3]: s3f2a names the SESSION, t3 the turn within it. Friction from other sessions carries the session alone, [s9c41]; [s?] is one session whose id was not kept. Calls in one turn (one parallel message) are ONE event, however many lines they take.',
     'A candidate needs evidence from at least TWO DIFFERENT SESSIONS: quote the tags, for example "[s3f2a t2] ... [s9c41] ...". Repeats within one session, however many turns, are recorded but never minted: one session is never a pattern, and a one-off repair is not a procedure worth automating.',
     'One candidate per ROOT CAUSE: several symptoms of one fault are one jewel, not several.',
+    'A chain is named by the failure that started it: when a failed or refused call is followed by calls that work around it (a temp file, a script, a rewrite), the candidate is about that failure, never about the tools of the workaround.',
     'A fault that the instructions (CLAUDE.md headings, scripts) record as fixed, with a dated line, after the evidence is not a candidate.',
     'Evidence counts the tool calls themselves, never text echoed back into the transcript (the content of a file, the text of a jewel).',
     'A single tool call (one Grep, one external command) is not a procedure. A SKILL needs a sequence of at least two different kinds of call, and its evidence must cite them.',

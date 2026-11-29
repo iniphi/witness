@@ -103,7 +103,7 @@ test('once per burst: a refusal while one is live stays amber, counts in the bub
   expect(refusals[1]!.level).toEqual('amber')
 })
 
-test('the red log keeps when, channel, level, why, fix and how it ended; a prompt clears; /reds lists newest first', { timeoutMs: 30_000 }, async ($, on) => {
+test('the red log keeps when, channel, level, why, fix and how it ended; a prompt clears; /reds lists newest first', { timeoutMs: 30_000, options: { lampTest: true } }, async ($, on) => {
   const store = new Map<string, unknown>()
   const clock = world(on, store, () => ({ text: HOOK, isError: true }))
   await $.session.start(START)
