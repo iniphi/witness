@@ -48,10 +48,16 @@ export type Config = {
   pointInTimeRecovery: boolean
   /** The haemorrhage (1.7): rows back from a statement that named fewer, above which the creature goes red. */
   haemorrhageRows: number
-  /** The lamp test (1.7): the creature shows red for 1.5 s at session start. */
+  /** The lamp test (1.7): the creature shows red for 1.5 s at session start. Off by default since 1.19. */
   lampTest: boolean
   /** Tables whose writes can reach outside the database (1.7); `*` matches any run of characters. Default none. */
   effectTables: readonly string[]
+  /**
+   * The project whose jewel slot holds new estate-wide jewels (1.19), by folder name. Empty: the
+   * repository that holds the mod's own source (`<repo>/mods/<mod>`), and none when the mod runs
+   * from anywhere else, so an estate jewel stays in the pod that saw it.
+   */
+  estateOwner: string
 }
 
 export const DEFAULT_HAEMORRHAGE_ROWS = 25
@@ -122,8 +128,9 @@ export function readConfig(options: unknown): Config {
     typedHands: o.typedHands === 'start' || o.typedHands === 'wait' ? o.typedHands : 'auto',
     pointInTimeRecovery: flagOf(o.pointInTimeRecovery, false),
     haemorrhageRows: countOf(o.haemorrhageRows, DEFAULT_HAEMORRHAGE_ROWS),
-    lampTest: flagOf(o.lampTest, true),
+    lampTest: flagOf(o.lampTest, false),
     effectTables: listOf(o.effectTables),
+    estateOwner: text(o.estateOwner),
   }
 }
 

@@ -3,6 +3,7 @@ import { test, expect } from 'claude-code/testing'
 import type { Ask, Heard, Observed } from '../types'
 import {
   CONFIRM_DESCRIPTION,
+  CONFIRM_PAYLOAD,
   CONFIRM_SCHEMA,
   CONFIRM_TOOL,
   OBSERVED_CAP,
@@ -172,7 +173,57 @@ test('parseItems drops malformed items and evidence rather than throwing', () =>
       { evidence: [] },
     ],
   })
-  expect(parsed).toEqual([{ ask: 'a1', evidence: [{ source: 'call', command: 'c', excerpt: 'e' }] }])
+  expect(parsed).toEqual([{ ask: 'a1', evidence: [{ source: 'call', command: 'c', excerpt: 'e' }], malformed: 2 }])
+})
+
+// A field report (2026-11-25, Brand's board row): every confirm call was refused "no evidence
+// cited" when the caller sent each evidence entry as a plain string. The parser drops a string
+// (it has no source or command), so the refusal now says the entries were malformed and gives the shape.
+test('plain-string evidence is dropped as malformed and refused with the expected shape, not "no evidence cited"', () => {
+  const items = parseItems({ items: [{ ask: 'a1', evidence: ['175 pass 0 fail'] }] })
+  expect(items).toEqual([{ ask: 'a1', evidence: [], malformed: 1 }])
+  const asks = [ask('a1', 'Run the suite')]
+  const { asks: out, verdicts } = confirmAsks(asks, items, [call({})], [], 999)
+  expect(out[0]?.state).toEqual('open')
+  expect(verdicts[0]?.ok).toEqual(false)
+  expect(verdicts[0]?.reason).toContain('1 evidence entry was dropped as malformed')
+  expect(verdicts[0]?.reason).toContain('{source:"call", command:')
+  expect(verdicts[0]?.reason).not.toEqual('no evidence cited')
+})
+
+test('a payload of several string entries counts each one dropped', () => {
+  const items = parseItems({ items: [{ ask: 'a1', evidence: ['one string', 'two string'] }] })
+  const { verdicts } = confirmAsks([ask('a1', 'Run the suite')], items, [], [], 1)
+  expect(verdicts[0]?.reason).toContain('2 evidence entries were dropped as malformed')
+})
+
+test('an item with truly no evidence still says "no evidence cited" (no malformed count)', () => {
+  const items = parseItems({ items: [{ ask: 'a1', evidence: [] }] })
+  expect(items[0]?.malformed).toBeUndefined()
+  const { verdicts } = confirmAsks([ask('a1', 'Run the suite')], items, [call({})], [], 1)
+  expect(verdicts[0]?.reason).toEqual('no evidence cited')
+})
+
+test('a well-formed object citation is still judged and witnessed as before, beside a string one', () => {
+  const asks = [ask('a1', 'Run the suite')]
+  const items = parseItems({
+    items: [{ ask: 'a1', evidence: [{ source: 'call', command: 'plugin test', excerpt: '0 fail' }, '0 fail'] }],
+  })
+  expect(items[0]?.malformed).toEqual(1)
+  const { asks: out, verdicts } = confirmAsks(asks, items, [call({})], [], 999)
+  expect(verdicts[0]?.ok).toEqual(true)
+  expect(verdicts[0]?.reason).toEqual('witnessed')
+  expect(out[0]?.state).toEqual('witnessed')
+})
+
+test('a payload naming the ask by "id" is refused with the payload, and the schema shows the entry shape', () => {
+  expect(parseItems({ items: [{ id: 'a1', evidence: [{ source: 'call', command: 'c', excerpt: 'e' }] }] })).toEqual([])
+  expect(CONFIRM_PAYLOAD).toContain('(not "id")')
+  expect(CONFIRM_PAYLOAD).toContain('{source:"call", command:')
+  expect(CONFIRM_PAYLOAD).toContain('A plain string is not an entry')
+  const item = (CONFIRM_SCHEMA as any).properties.items.items
+  expect(item.properties.evidence.description).toContain('never a plain string')
+  expect(CONFIRM_DESCRIPTION).toContain('never a plain string')
 })
 
 // A field report (604_wasgenring): Bradley called an ask off ("i think we can just stick

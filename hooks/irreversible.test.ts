@@ -101,9 +101,7 @@ test('a plain git push follows the metered verdict word, and never claims what i
   const metered = sh('git push origin main', 'METERED')!
   expect(metered.rung).toEqual(2)
   expect(metered.undo).toContain('the build it started is not undone (metered register)')
-  const clean = sh('git push', 'UNMETERED')!
-  expect(clean.rung).toEqual(1)
-  expect(clean.undo).toContain('no build is registered behind this repo (metered register)')
+  expect(sh('git push', 'UNMETERED')).toBeNull() // 1.19: an unmetered repo's plain push is routine
   for (const word of ['UNKNOWN', 'NO REGISTER', null, '?']) {
     const u = sh('git push', word)!
     expect(u.rung).toEqual(2)
@@ -114,9 +112,9 @@ test('a plain git push follows the metered verdict word, and never claims what i
 test('the push is read from the command, not a regex over the line', () => {
   expect(sh('git commit -m "git push --force" && git status', 'UNMETERED')).toBeNull()
   expect(sh('echo git push', 'UNMETERED')).toBeNull()
-  expect(sh('cd x && git add a && git push', 'UNMETERED')?.rung).toEqual(1)
+  expect(sh('cd x && git add a && git push', 'UNMETERED')).toBeNull()
   expect(sh('git push --dry-run -f', 'UNMETERED')).toBeNull()
-  expect(sh('git push -u origin main', 'UNMETERED', 'PowerShell')?.rung).toEqual(1)
+  expect(sh('git push -u origin main', 'UNMETERED', 'PowerShell')).toBeNull()
 })
 
 test('other shell commands, filesystem deletes, git reset and Notion writes are null in v1', () => {
@@ -145,9 +143,11 @@ test('effectTables: a write to a listed table is at least rung 2 and says why; a
   expect(pinned.undo).toContain('write its old values back;')
   expect(sql('delete from workspace.router_inbox', { effectTables })?.rung).toEqual(3)
   expect(sql('delete from workspace.router_inbox', { effectTables, pitr: true })?.rung).toEqual(2)
-  const ins = sql("insert into workspace.router_inbox (a) values ('x')", { effectTables })!
+  // 1.19 (Bradley 2026-11-01, "Quiet routine acts"): an INSERT into router_inbox never blushes, listed or not.
+  expect(sql("insert into workspace.router_inbox (a) values ('x')", { effectTables })).toBeNull()
+  const ins = sql("insert into workspace.listed (a) values ('x')", { effectTables: effectTablePattern(['workspace.listed']) })!
   expect(ins.rung).toEqual(2)
-  expect(ins.what).toEqual('INSERT into workspace.router_inbox')
+  expect(ins.what).toEqual('INSERT into workspace.listed')
 })
 
 test('a write to an unlisted table keeps its rung and says its triggers are not in effectTables; an unlisted INSERT is null', () => {

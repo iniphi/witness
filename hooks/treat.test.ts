@@ -75,7 +75,10 @@ test('related pairs and candidates: by tool, epitope or target; a pair candidate
 })
 
 test('parseTreated wants a key and a one-line fix', () => {
-  expect(parseTreated({ key: ' k ', fix: 'a hook\nthat checks' })).toEqual({ key: 'k', fix: 'a hook that checks' })
+  expect(parseTreated({ key: ' k ', fix: 'a hook\nthat checks' })).toEqual({ key: 'k', fix: 'a hook that checks', project: null })
+  // 1.18: from a triage, the project whose shell it is on.
+  expect(parseTreated({ key: 'k', fix: 'x', project: ' 103_brand ' })!.project).toEqual('103_brand')
+  expect(parseTreated({ key: 'k', fix: 'x', project: '  ' })!.project).toBeNull()
   expect(parseTreated({ key: 'k' })).toBeNull()
   expect(parseTreated({ key: '', fix: 'x' })).toBeNull()
   expect(parseTreated(null)).toBeNull()

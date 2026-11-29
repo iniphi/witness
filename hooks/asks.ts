@@ -408,13 +408,18 @@ export function dropAsk(asks: Ask[], id: string): Ask[] {
  * carried ask still untouched at the end is not carried again.
  */
 function carries(a: Ask): boolean {
-  // A build is never carried: /close makes it a to-do (0.6.0); nor is what the close triage settled (0.8.0).
+  // A build is never carried: /close sends it to the Current State (was a to-do before 1.17.1); nor is what the close triage settled (0.8.0).
   return a.state === 'open' && isSessionAsk(a) && a.settled === undefined
 }
 
 export type Triage = { dismissed: string[]; todo: string[] }
 
-/** `- dismissed: <item> - <evidence>` and `- to-do: <item> -> <url>` under `## Witness triage` (/close Step 4b). */
+/**
+ * `- dismissed: <item> - <evidence>` and `- carried: <item> -> <where>` under `## Witness triage`
+ * (/close Step 4b). Since Q11 (2026-10-18) the close carries an undone ask into the session log
+ * and never mints a to-do; `- to-do: <item> -> <url>` is the form /close wrote before its 1.33, still read. `carried`
+ * and `to-do` share the `todo` bucket.
+ */
 export function parseTriage(markdown: string): Triage {
   const dismissed: string[] = []
   const todo: string[] = []
@@ -425,7 +430,7 @@ export function parseTriage(markdown: string): Triage {
       continue
     }
     if (!inTriage) continue
-    const m = /^\s*[-*]\s+(dismissed|to-do):\s*(.*\S)\s*$/i.exec(line)
+    const m = /^\s*[-*]\s+(dismissed|to-do|carried):\s*(.*\S)\s*$/i.exec(line)
     if (m) (m[1]!.toLowerCase() === 'dismissed' ? dismissed : todo).push((m[2] ?? '').trim())
   }
   return { dismissed, todo }
@@ -441,7 +446,8 @@ function quotes(line: string, a: Ask): boolean {
 /**
  * The close triage settles what it quotes (a field report: a /tackle after /close offered
  * the eight carried asks the triage had just dismissed with evidence). Dismissed: dropped.
- * To-do: routed to the board, so no longer this session's undone work. Witnessed asks and
+ * Carried (Q11: written into the session log; the older to-do form is read the same way):
+ * handled by the close, so no longer this session's undone work. Witnessed asks and
  * anything the triage does not quote are left as they are.
  */
 export function applyTriage(asks: Ask[], triage: Triage): Ask[] {
@@ -503,7 +509,7 @@ export function printSection(asks: Ask[], ledger: Ledger, extra: readonly string
     lines.push('', `Carried in from the last watch: ${c.carried} undone, not carried again.`, '', ...carriedItems)
   }
   if (builds.length > 0) {
-    lines.push('', `Builds (multi-session; each becomes a to-do at /close): ${builds.length}.`, '', ...builds)
+    lines.push('', `Builds (multi-session; each goes to the Current State at /close): ${builds.length}.`, '', ...builds)
   }
   if (paleClaims.length > 0) lines.push('', ...paleClaims)
   if (extra.length > 0) lines.push('', ...extra.map((l) => l.replace(/\r?\n/g, ' ')))

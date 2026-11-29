@@ -496,7 +496,7 @@ test('friction from every pod is read; this session writes only its own; a day-o
   await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', category: null, explanation: null } as any)
   await clock.advance(1)
   const own = storeMap.get('friction:c:/work/proj:me-111111') as any
-  expect(own.entries.map((x: any) => x.key)).toEqual(['mcp__claude_ai_Notion__notion-fetch'])
+  expect(own.entries.map((x: any) => x.key)).toEqual(['mcp__claude_ai_Notion__notion-fetch|not-found'])
   expect((storeMap.get('friction:c:/work/proj:live-1') as any).entries.map((x: any) => x.key)).toEqual(['live'])
 })
 
@@ -507,7 +507,11 @@ test('Treat fills the box with the evidence; treated is refused before a write a
   const key = 'mcp__claude_ai_Supabase__execute_sql'
   const store = {
     'barnacles:c:/work/proj': [{ key, text: 'execute_sql keeps naming a missing column.', spoken: true }],
-    'friction:c:/work/proj': [{ kind: 'tool-failure', key, at: 10, detail: 'column "statuss" does not exist' }],
+    // Two days (1.18 holds the two-day rule in code, so one day's friction grows no barnacle).
+    'friction:c:/work/proj': [
+      { kind: 'tool-failure', key, at: 10, detail: 'column "statuss" does not exist' },
+      { kind: 'tool-failure', key, at: 10 + 86_400_000, detail: 'column "statuss" does not exist' },
+    ],
   }
   const model = JSON.stringify({ barnacles: [{ key, text: 'execute_sql keeps naming a missing column.' }] })
   const { clock, seen } = world(on, files, { store, model })
@@ -535,6 +539,156 @@ test('Treat fills the box with the evidence; treated is refused before a write a
   const after: any = await $.command.run({ command: 'barnacles', args: '' } as any)
   expect(String(after.text)).toContain('No barnacles')
   await pane.unmount()
+})
+
+// The estate triage (1.18, Bradley 2026-10-22): one session reads every project's barnacles and
+// jewels from the one store, and settles each in its own project on the person's answer.
+const CHROME = 'mcp__claude-in-chrome__browser_batch'
+const BETA = 'c:/work/beta'
+const ASK = 'AskUserQuestion'
+
+function triageStore(): Map<string, unknown> {
+  return new Map<string, unknown>([
+    ['barnacles:c:/work/proj', [{ key: SQL, text: 'execute_sql keeps naming a missing column.', spoken: true }]],
+    [
+      'friction:c:/work/proj',
+      [
+        { kind: 'tool-failure', key: SQL, at: DAY - 3 * 86_400_000, detail: 'failed: 42703: column "statuss" does not exist' },
+        { kind: 'tool-failure', key: SQL, at: DAY - 86_400_000, detail: 'failed: 42703: column "statuss" does not exist' },
+      ],
+    ],
+    [`barnacles:${BETA}`, [{ key: CHROME, text: 'browser_batch keeps timing out.', spoken: true }, { key: SQL, text: 'writes keep being cancelled.', spoken: true }]],
+    [`friction:${BETA}`, [{ kind: 'tool-failure', key: CHROME, at: DAY - 5 * 86_400_000, detail: 'failed: timeout' }]],
+    [
+      `friction:${BETA}:sess-9`,
+      { v: 2, sessionId: 'sess-9', savedAt: DAY - 86_400_000, entries: [{ kind: 'tool-failure', key: CHROME, at: DAY - 86_400_000, detail: 'failed: CDP timed out' }] },
+    ],
+    [
+      `candidates:${BETA}`,
+      [
+        { key: 'hook:b1', kind: 'hook', title: 'Wait for load before acting', why: 'w', evidence: 'e', at: 1, filed: false },
+        { key: 'skill:b2', kind: 'skill', title: 'Serve and screenshot', why: 'w', evidence: 'e', at: 2, filed: false, settled: { how: 'taken', at: 3 } },
+      ],
+    ],
+  ])
+}
+
+const asked = (on: any, answer: string): void =>
+  on('tool.call', { tool: ASK }, (_$: any, e: any) => {
+    const text = `User has answered your questions: "${e.questions?.[0]?.question}"="${answer}".`
+    return { result: [{ type: 'text', text }], text }
+  })
+
+test('/barnacles all fills one triage prompt for every project and puts every barnacle in treatment (1.18)', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = triageStore()
+  const model = JSON.stringify({ barnacles: [{ key: SQL, text: 'execute_sql keeps naming a missing column.' }] })
+  const { clock, seen } = world(on, files, { storeMap, model })
+  await $.session.start(START)
+  await clock.advance(1)
+  const r: any = await $.command.run({ command: 'barnacles', args: 'all' } as any)
+  expect(String(r.text)).toContain('3 barnacles as 2 root causes, 1 jewel waiting and 1 taken but never ruled, across 2 projects')
+  expect(seen.fills.length).toEqual(1)
+  const p = seen.fills[0]!
+  expect(p).toContain('Triage every witness barnacle and jewel across the estate:')
+  expect(p).toContain(`1. \`${SQL}\` - in 2 projects`)
+  expect(p).toContain('- beta: browser_batch keeps timing out.')
+  // beta's friction comes from its archive AND its session slot: two days.
+  expect(p).toContain('2 records on 2 days')
+  expect(p).toContain('[hook:b1] Hook: Wait for load before acting')
+  expect(p).toContain('[skill:b2] Skill: Serve and screenshot')
+  const beta = storeMap.get(`barnacles:${BETA}`) as any[]
+  expect(beta.every(b => typeof b.treating === 'number')).toEqual(true)
+  expect((storeMap.get('barnacles:c:/work/proj') as any[])[0].treating).toBeDefined()
+  // Nothing settled: the jewels are as they were.
+  expect((storeMap.get(`candidates:${BETA}`) as any[])[0].settled).toBeUndefined()
+})
+
+test('/barnacles all never writes over a draft, and settles nothing when the box refuses', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = triageStore()
+  const { clock, seen } = world(on, files, { storeMap, box: 'half a thought' })
+  await $.session.start(START)
+  await clock.advance(1)
+  const r: any = await $.command.run({ command: 'barnacles', args: 'all' } as any)
+  expect(String(r.text)).toContain('holds a draft')
+  expect(seen.fills.length).toEqual(0)
+  expect((storeMap.get(`barnacles:${BETA}`) as any[])[0].treating).toBeUndefined()
+})
+
+test('washed takes another project\'s barnacle off only in treatment and only on the person\'s answer (1.18)', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = triageStore()
+  const model = JSON.stringify({ barnacles: [{ key: SQL, text: 'execute_sql keeps naming a missing column.' }] })
+  const { clock } = world(on, files, { storeMap, model })
+  asked(on, 'Wash it: stale')
+  await $.session.start(START)
+  await clock.advance(1)
+  const ev = [{ source: 'call', command: 'Wash the beta chrome barnacle?', excerpt: '?"="Wash it: stale"' }]
+  // Not in treatment yet: refused whatever the evidence.
+  const early: any = await $.tool.call({ tool: 'mcp__witness__washed', project: 'beta', key: CHROME, evidence: ev } as any)
+  expect(String(early.result)).toContain('not in treatment')
+  await $.command.run({ command: 'barnacles', args: 'all' } as any)
+  await clock.advance(1)
+  // In treatment, but the citation names a call never made: refused.
+  const forged: any = await $.tool.call({ tool: 'mcp__witness__washed', project: 'beta', key: CHROME, evidence: ev } as any)
+  expect(String(forged.result)).toContain('did not check out')
+  await $.tool.call({ tool: ASK, questions: [{ question: 'Wash the beta chrome barnacle?', options: [{ label: 'Wash it: stale' }] }] } as any)
+  const unknown: any = await $.tool.call({ tool: 'mcp__witness__washed', project: 'gamma', key: CHROME, evidence: ev } as any)
+  expect(String(unknown.result)).toContain('No single project matches "gamma"')
+  const done: any = await $.tool.call({ tool: 'mcp__witness__washed', project: 'beta', key: CHROME, reason: 'stale: fixed 10-12', evidence: ev } as any)
+  expect(String(done.result)).toContain(`Washed: the barnacle ${CHROME} in beta is off the shell`)
+  expect((storeMap.get(`barnacles:${BETA}`) as any[]).map(b => b.key)).toEqual([SQL])
+  expect((storeMap.get(`scrubbed:${BETA}`) as any)[CHROME].text).toContain('Washed in triage (stale: fixed 10-12)')
+  // This project's shell is untouched.
+  expect((storeMap.get('barnacles:c:/work/proj') as any[]).map(b => b.key)).toEqual([SQL])
+  const agent: any = await $.tool.call({ tool: 'mcp__witness__washed', project: 'beta', key: SQL, evidence: ev, agentId: 'a1' } as any)
+  expect(String(agent.deny)).toContain('subagent')
+})
+
+test('treated takes another project\'s barnacle off once a fix was written after the triage (1.18)', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = triageStore()
+  const { clock } = world(on, files, { storeMap })
+  on('tool.call', { tool: 'Write' }, () => ({ result: { ok: true }, text: 'Write ok' }))
+  await $.session.start(START)
+  await clock.advance(1)
+  await $.command.run({ command: 'barnacles', args: 'all' } as any)
+  await clock.advance(1)
+  const early: any = await $.tool.call({ tool: 'mcp__witness__treated', project: 'beta', key: SQL, fix: 'the auto-accept' } as any)
+  expect(String(early.result)).toContain('no fix has landed')
+  await $.tool.call({ tool: 'Write', file_path: 'C:/home/u/.claude/tools/guard.py', content: 'x' } as any)
+  const done: any = await $.tool.call({ tool: 'mcp__witness__treated', project: 'C:\\Work\\Beta', key: SQL, fix: 'the auto-accept' } as any)
+  expect(String(done.result)).toContain(`Treated: the barnacle ${SQL} in beta is off the shell`)
+  expect((storeMap.get(`barnacles:${BETA}`) as any[]).map(b => b.key)).toEqual([CHROME])
+  expect((storeMap.get(`scrubbed:${BETA}`) as any)[SQL].text).toContain('The fix did not hold: the auto-accept')
+})
+
+test('ruled records the person\'s ruling on another project\'s jewels, waiting or taken, each on its own evidence (1.18)', { timeoutMs: 30_000 }, async ($, on) => {
+  const files = new Map<string, string>()
+  const storeMap = triageStore()
+  const { clock } = world(on, files, { storeMap })
+  asked(on, 'Dismiss b1, b2 built')
+  await $.session.start(START)
+  await clock.advance(1)
+  const ev = [{ source: 'call', command: 'Rule the beta jewels?', excerpt: '?"="Dismiss b1, b2 built"' }]
+  const before: any = await $.tool.call({ tool: 'mcp__witness__ruled', items: [{ project: 'beta', key: 'hook:b1', how: 'dismissed', evidence: ev }] } as any)
+  expect(String(before.result)).toContain('beta: Not ruled: hook:b1: the evidence did not check out')
+  await $.tool.call({ tool: ASK, questions: [{ question: 'Rule the beta jewels?', options: [{ label: 'Dismiss b1, b2 built' }] }] } as any)
+  const r: any = await $.tool.call({
+    tool: 'mcp__witness__ruled',
+    items: [
+      { project: 'beta', key: 'hook:b1', how: 'dismissed', evidence: ev },
+      { project: 'beta', key: 'skill:b2', how: 'built', evidence: ev },
+      { project: 'beta', key: 'hook:none', how: 'built', evidence: ev },
+    ],
+  } as any)
+  expect(String(r.result)).toContain('beta: Ruled dismissed: Wait for load before acting')
+  expect(String(r.result)).toContain('beta: Ruled built: Serve and screenshot')
+  expect(String(r.result)).toContain('beta: No jewel hook:none in that project.')
+  const cs = storeMap.get(`candidates:${BETA}`) as any[]
+  expect(cs[0].settled.how).toEqual('dismissed')
+  expect(cs[1].ruled.how).toEqual('built')
 })
 
 test('the model cannot forge a hand: no envelope in its SendMessage, no write to the sonar folder (1.2)', { timeoutMs: 30_000, options: { sonar: 'on' } }, async ($, on) => {

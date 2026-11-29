@@ -1,6 +1,6 @@
 {
   "name": "witness",
-  "version": "1.15.1",
+  "version": "1.19.0",
   "description": "Keeps a ledger of what you asked for and counts it done only on evidence: claims stay pale until a read-back confirms them, bare SQL UPDATE or DELETE writes are held for your answer, and a print of what was and was not witnessed goes into the session log.",
   "author": {
     "name": "Bradley Higginson"
@@ -114,14 +114,20 @@
     },
     "lampTest": {
       "type": "boolean",
-      "title": "Lamp test at session start",
-      "description": "Show the whole creature red for 1.5 seconds when a session starts, to prove the red channel works.",
-      "default": true
+      "title": "Lamp test at session start (off by default since 1.19)",
+      "description": "Off by default since 1.19 (Bradley, 2026-11-01: no lamp test at start). On: show the whole creature red for 1.5 seconds when a session starts, to prove the red channel works.",
+      "default": false
     },
     "effectTables": {
       "type": "string",
       "title": "Effect tables",
       "description": "Comma-separated tables whose writes can reach outside the database (a trigger that calls a webhook or build). A write to one is at least rung 2 on the blush; * matches any run of characters. Default: none, so the witness says the triggers are not in effectTables.",
+      "default": ""
+    },
+    "estateOwner": {
+      "type": "string",
+      "title": "Estate owner",
+      "description": "The project (by folder name) whose jewels hold a new estate-wide hook candidate, one cured in two or more projects. Empty: the repository that holds the mod's own source (<repo>/mods/witness), and none when the mod runs from anywhere else, so the candidate stays in the project that saw it.",
       "default": ""
     }
   }

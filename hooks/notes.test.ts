@@ -104,6 +104,46 @@ test('callDigest is one short line per main-session call, newest last, subagent 
   expect((digest[1] ?? '').length).toBeLessThanOrEqual(100)
 })
 
+// A jewel calibration (2026-10-19): a Write of a message file that the next shell call hands to
+// `git commit -F` is the no-heredoc rule working, not a step of a procedure.
+test('callDigest leaves out a Write whose file the next shell call passes to git commit -F', () => {
+  const calls = [
+    ob('Write', 'D:\\scratch\\tmp\\commit-b82.txt', 1),
+    ob('Read', 'notes.ts', 2),
+    ob('Bash', 'cd /c/repo && git commit -F "/d/scratch/tmp/commit-b82.txt" -- a.ts', 3),
+    ob('Write', 'C:/repo/report.md', 4),
+    ob('Bash', 'git status', 5),
+    ob('Write', 'C:/repo/msg.txt', 6),
+    ob('PowerShell', 'git commit --file C:/repo/msg.txt', 7),
+  ]
+  expect(callDigest(calls, 10)).toEqual([
+    'Read: notes.ts',
+    'Bash: cd /c/repo && git commit -F "/d/scratch/tmp/commit-b82.txt" -- a.ts',
+    'Write: C:/repo/report.md',
+    'Bash: git status',
+    'PowerShell: git commit --file C:/repo/msg.txt',
+  ])
+})
+
+test('callDigest keeps a Write when the next shell call commits some other file', () => {
+  const calls = [ob('Write', 'C:/repo/a.txt', 1), ob('Bash', 'git commit -F b.txt', 2), ob('Bash', 'git commit -F a.txt', 3)]
+  expect(callDigest(calls, 10)[0]).toBe('Write: C:/repo/a.txt')
+  const inside = [ob('Write', 'C:/repo/msg.txt', 1), ob('Bash', 'git commit -F C:/repo/newmsg.txt', 2)]
+  expect(callDigest(inside, 10)[0]).toBe('Write: C:/repo/msg.txt')
+})
+
+test('candidatesPrompt reads friction tidied and names a chain by the failure that started it', () => {
+  const key = 'mcp__claude_ai_Supabase__execute_sql'
+  const p = candidatesPrompt({
+    friction: [fr('tool-failure', key, 1, `${key} failed: {"error":{"name":"HttpException","message":"Failed to run sql query: ERROR:  4270`)],
+    calls: [],
+    existing: [],
+  })
+  expect(p).toContain(`- tool-failure ${key}: failed: Failed to run sql query: ERROR: 4270`)
+  expect(p.includes('HttpException')).toBe(false)
+  expect(p).toContain('A chain is named by the failure that started it')
+})
+
 test('candidatesPrompt asks for strict JSON, carries the evidence, and lists what is already proposed', () => {
   const p = candidatesPrompt({
     friction: [fr('cancelled-write', 'workspace.todo_mirror', 1, 'held')],

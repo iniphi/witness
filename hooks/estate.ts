@@ -4,8 +4,9 @@
 // managed settings would have stopped it in each. It is proposed once across the estate, as a
 // hook, named with the projects it was seen in. Pure: no $, no clock, no argument mutated.
 
-import type { Candidate, RepairPair } from '../types'
+import type { Antigen, Candidate, RepairPair } from '../types'
 import { cleanText } from './asks'
+import { mintableTarget } from './coverage'
 import { costText, pairLine } from './immunity'
 import { shortTool } from './repair'
 
@@ -94,10 +95,11 @@ export function estateCandidates(
   slots: Readonly<Record<string, readonly RepairPair[]>>,
   existing: readonly Candidate[],
   at: number,
+  covered: (a: Antigen) => boolean = () => false,
 ): Candidate[] {
   const have = new Set(existing.map((c) => c.key))
   return estateMemory(slots)
-    .filter((m) => !have.has(`${ESTATE_PREFIX}${m.key}`))
+    .filter((m) => !have.has(`${ESTATE_PREFIX}${m.key}`) && mintableTarget(m.last.antigen) && !covered(m.last.antigen))
     .map((m) => ({
       key: `${ESTATE_PREFIX}${m.key}`,
       kind: 'hook' as const,

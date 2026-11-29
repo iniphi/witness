@@ -427,6 +427,35 @@ test('a shell failure with no known error on nothing it names opens no antigen',
   expect(noteFailure([], { tool: 'Bash', input: { command: 'false' }, resultText: 'hook error: refusing', at: 5 })).toHaveLength(1)
 })
 
+// Jewel calibration 2026-10-21, jewel 1: a rollback-by-raise test that passed reaches witness as a
+// P0001 tool error; `<NAME> PASS n/n` is a pass, not a failure.
+test('a raised PASS n/n (P0001) opens no failure, bare or inside the connector wrapper', () => {
+  const wrapped = '{"error":{"name":"HttpException","message":"Failed to run sql query: ERROR: P0001: REBASELINE_TEST PASS 12/12\\nCONTEXT: PL/pgSQL function inline_code_block line 9 at RAISE"}}'
+  expect(noteFailure([], { tool: SQL, input: { query: 'DO $$ BEGIN END $$' }, resultText: 'ERROR: P0001: CLOSE_WRITE_TEST PASS 15/15', at: 1 })).toEqual([])
+  expect(noteFailure([], { tool: SQL, input: { query: 'DO $$ BEGIN END $$' }, resultText: wrapped, at: 1 })).toEqual([])
+})
+
+test('a raised FAIL, a short PASS and any other P0001 still open a failure', () => {
+  const texts = [
+    'ERROR: P0001: CLOSE_WRITE_TEST FAIL 3/5: bad row',
+    'ERROR: P0001: CLOSE_WRITE_TEST PASS 11/12',
+    'ERROR: P0001: page_registry contract: description must be a content summary',
+  ]
+  for (const resultText of texts) {
+    expect(noteFailure([], { tool: SQL, input: { query: 'DO $$ BEGIN END $$' }, resultText, at: 1 })).toHaveLength(1)
+  }
+})
+
+// Jewel 3: a shell failure whose target fell back to the tool name is exploration whatever its class.
+test('a classified shell failure on a bare tool target opens no failure', () => {
+  expect(noteFailure([], { tool: 'Bash', input: { command: 'false' }, resultText: 'command not found', at: 5 })).toEqual([])
+})
+
+test('a shell failure that names a file still opens one', () => {
+  const opens = noteFailure([], { tool: 'Bash', input: { command: 'cat a/one.ts' }, resultText: 'No such file or directory', at: 5 })
+  expect(opens).toHaveLength(1)
+})
+
 test('a path is matched whole: a failure on a.ts is not cured by a write to a.tsx (S170)', () => {
   const o = noteFailure([], { tool: 'Edit', input: { file_path: 'c:/w/src/a.ts', old_string: 'q' }, resultText: 'String to replace not found', at: 1 })
   expect(cure(o, { tool: 'Bash', input: { command: 'cp x c:/w/src/a.tsx' }, at: 2 }).pairs).toEqual([])
@@ -853,8 +882,9 @@ test('pairCandidates: a recurring content pair is a hook candidate', () => {
 test('pairCandidates: a recurring route pair is a skill candidate', () => {
   const route = (at: number) =>
     pair({
-      key: `http-403|${PAGE}`,
-      antigen: { tool: NOTION_UPDATE, code: 'http-403', kind: 'http-403', target: PAGE, fragment: PAGE, reason: 'HTTP 403' },
+      // 1.19: a bare 32-hex id is no longer a mintable target (line 1), so the route fixture names a file.
+      key: 'http-403|docs/plan.md',
+      antigen: { tool: NOTION_UPDATE, code: 'http-403', kind: 'http-403', target: 'docs/plan.md', fragment: 'docs/plan.md', reason: 'HTTP 403' },
       failedTool: NOTION_UPDATE,
       cureTool: 'Bash',
       diff: { where: 'route', removed: ['a'], added: ['b'] },
@@ -863,15 +893,16 @@ test('pairCandidates: a recurring route pair is a skill candidate', () => {
     })
   const out = pairCandidates([route(1), route(2)], [], 5)
   expect(out[0]!.kind).toBe('skill')
-  expect(out[0]!.title).toBe(`Reach ${PAGE} by Bash, not notion-update-page`)
+  expect(out[0]!.title).toBe('Reach docs/plan.md by Bash, not notion-update-page')
 })
 
 test('pairCandidates: an autoimmune group asks for a retune of the guard', () => {
   const none = { where: 'none' as const, removed: [], added: [] }
   const auto = (at: number, autoimmune: boolean) =>
     pair({
-      key: 'refused|Bash',
-      antigen: { tool: 'Bash', code: 'refused', kind: 'refused', target: 'Bash', fragment: '', reason: 'Refusing' },
+      // 1.19: the tool's own name is no longer a mintable target (line 1), so the refusal names a file.
+      key: 'refused|scripts/deploy.sh',
+      antigen: { tool: 'Bash', code: 'refused', kind: 'refused', target: 'scripts/deploy.sh', fragment: '', reason: 'Refusing' },
       failedTool: 'Bash',
       cureTool: 'Bash',
       diff: none,
@@ -882,7 +913,7 @@ test('pairCandidates: an autoimmune group asks for a retune of the guard', () =>
   const out = pairCandidates([auto(1, true), auto(2, false)], [], 5)
   expect(out).toHaveLength(1)
   expect(out[0]!.kind).toBe('hook')
-  expect(out[0]!.title).toBe('Retune the guard that refused Bash on Bash')
+  expect(out[0]!.title).toBe('Retune the guard that refused Bash on scripts/deploy.sh')
 })
 
 test('pairCandidates: nothing for a key already filed, a lone pair, or weather', () => {
@@ -999,4 +1030,62 @@ test('no function mutates what it is given', () => {
   expect(hits(opens[0]!, { tool: SQL, line: GOOD, targets: ['workspace.todo_mirror'] })).toBe(true)
   expect(opens[0]!.since).toBe(0)
   expect(opens[0]!.attempts).toBe(1)
+})
+
+// 1.3: argument-shape repair pairs.
+const PAGE2 = 'f1e2d3c4b5a640718293a4b5c6d7e8f9'
+const VERR = (param: string): string => `InputValidationError: The parameter \`${param}\` type is expected as an array but provided as string`
+
+test('shape: a validation error cured by ADDING content_updates is a content diff', () => {
+  const failIn = { page_id: PAGE, command: 'update_content' }
+  const cureIn = { page_id: PAGE, command: 'update_content', content_updates: [{ old_str: 'a', new_str: 'b' }] }
+  const opens = noteFailure([], { tool: NOTION_UPDATE, input: failIn, resultText: VERR('content_updates'), at: 1000 })
+  const out = cure(opens, { tool: NOTION_UPDATE, input: cureIn, at: 2000 })
+  expect(out.pairs).toHaveLength(1)
+  expect(out.pairs[0]!.diff.where).toBe('content')
+  expect(out.pairs[0]!.diff.added).toContain('content_updates')
+})
+
+test('shape: a Read of a too-large file cured by adding offset is a content diff', () => {
+  const failIn = { file_path: '/repo/big.log' }
+  const opens = noteFailure([], { tool: 'Read', input: failIn, resultText: 'File content (30000 tokens) exceeds maximum allowed tokens (25000). Use offset and limit parameters', at: 1000 })
+  expect(opens).toHaveLength(1)
+  const out = cure(opens, { tool: 'Read', input: { file_path: '/repo/big.log', offset: 1, limit: 200 }, at: 2000 })
+  expect(out.pairs).toHaveLength(1)
+  expect(out.pairs[0]!.diff.where).toBe('content')
+  expect(out.pairs[0]!.diff.added).toContain('offset')
+})
+
+test('shape: the same validation param on two pages is ONE epitope', () => {
+  const a = antigenOf({ tool: NOTION_UPDATE, input: { page_id: PAGE }, resultText: VERR('content_updates') })
+  const b = antigenOf({ tool: NOTION_UPDATE, input: { page_id: PAGE2 }, resultText: VERR('content_updates') })
+  expect(a.target).toBe(`${NOTION_UPDATE}:content_updates`)
+  expect(epitope(a)).toBe(epitope(b))
+  const opens = noteFailure(noteFailure([], { tool: NOTION_UPDATE, input: { page_id: PAGE }, resultText: VERR('content_updates'), at: 1 }), { tool: NOTION_UPDATE, input: { page_id: PAGE2 }, resultText: VERR('content_updates'), at: 2 })
+  expect(opens).toHaveLength(1)
+  expect(opens[0]!.attempts).toBe(2)
+})
+
+test('shape: a different param on the same tool is a different epitope', () => {
+  const a = antigenOf({ tool: NOTION_UPDATE, input: { page_id: PAGE }, resultText: VERR('content_updates') })
+  const b = antigenOf({ tool: NOTION_UPDATE, input: { page_id: PAGE }, resultText: VERR('properties') })
+  expect(epitope(a)).not.toBe(epitope(b))
+})
+
+test('shape: a validation error naming no param falls back to the tool name alone', () => {
+  const a = antigenOf({ tool: NOTION_UPDATE, input: { page_id: PAGE }, resultText: 'InputValidationError: bad' })
+  expect(a.target).toBe(NOTION_UPDATE)
+})
+
+test('shape: a retry with unchanged shape and values stays weather', () => {
+  const input = { page_id: PAGE, command: 'update_content' }
+  const opens = noteFailure([], { tool: NOTION_UPDATE, input, resultText: VERR('content_updates'), at: 1000 })
+  const out = cure(opens, { tool: NOTION_UPDATE, input: { command: 'update_content', page_id: PAGE }, at: 2000 })
+  expect(out.pairs).toHaveLength(1)
+  expect(out.pairs[0]!.diff.where).toBe('none')
+})
+
+test('shape: targetsOf is blind to argument names', () => {
+  expect(targetsOf({ tool: NOTION_UPDATE, input: { page_id: PAGE, content_updates: [] } })).toEqual(targetsOf({ tool: NOTION_UPDATE, input: { page_id: PAGE } }))
+  expect(targetsOf({ tool: NOTION_UPDATE, input: { page_id: PAGE, content_updates: [] } })).toEqual([PAGE])
 })

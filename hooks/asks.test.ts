@@ -514,7 +514,7 @@ test('printSection lists builds on their own, each for the to-do list', () => {
       '',
       '- [x] fix band',
       '',
-      'Builds (multi-session; each becomes a to-do at /close): 1.',
+      'Builds (multi-session; each goes to the Current State at /close): 1.',
       '',
       '- Rebuild 85labs (build)',
       '',
@@ -597,4 +597,33 @@ test('applyTriage settles what the close triaged: dismissed drops, to-do leaves 
     ['w', 'witnessed', null],
   ])
   expect(carryOver([ask('t', 'routed', 'open', { settled: 'to-do' }), ask('o', 'still open')]).map((a) => a.id)).toEqual(['o'])
+})
+
+// Q11 (2026-10-18): the close carries an undone ask into the session log instead of minting a to-do.
+const CARRIED = [
+  '## Witness triage',
+  '- carried: Complete the Stripe Connect build in this session -> Notes, Next',
+  '- dismissed: Plan a separate full database for 85 labs (carried) - already on the board',
+  '',
+  '## Notes',
+  '- carried: Not under triage -> nowhere',
+].join('\n')
+
+test('parseTriage reads a carried line under ## Witness triage into the to-do bucket', () => {
+  expect(parseTriage(CARRIED)).toEqual({
+    dismissed: ['Plan a separate full database for 85 labs (carried) - already on the board'],
+    todo: ['Complete the Stripe Connect build in this session -> Notes, Next'],
+  })
+})
+
+test('a carried line outside ## Witness triage is ignored', () => {
+  expect(parseTriage('## Notes\n- carried: Something -> Notes\n')).toEqual({ dismissed: [], todo: [] })
+})
+
+test('applyTriage settles an ask quoted by a carried line exactly as it does for a to-do line', () => {
+  const asks = [ask('k2', 'Complete the Stripe Connect build in this session', 'open', { source: 'carried' })]
+  const viaCarried = applyTriage(asks, parseTriage(CARRIED))
+  const viaTodo = applyTriage(asks, parseTriage(TRIAGED))
+  expect(viaCarried).toEqual(viaTodo)
+  expect(viaCarried[0]!.settled).toBe('to-do')
 })

@@ -5,7 +5,7 @@
 // its own proof (an `echo "verified"` cites itself and fails) - or words Bradley
 // typed himself, for what only he can witness, such as a layout. Pure.
 
-import type { Ask, AskWitness, Heard, Observed } from '../types'
+import type { Ask, AskWitness, Heard, Observed, QuestionAnswer } from '../types'
 import { cleanText, isSessionAsk, restates } from './asks'
 import { DEFAULT_PERSON, onWords, personRef } from './config'
 
@@ -29,7 +29,23 @@ export type Evidence =
   | { source: 'user'; excerpt: string }
 
 /** `outcome: 'dropped'` (0.6.2, a field report): the user called the ask off; absent means done. */
-export type ConfirmItem = { ask: string; evidence: Evidence[]; outcome?: 'dropped' }
+export type ConfirmItem = {
+  ask: string
+  evidence: Evidence[]
+  outcome?: 'dropped'
+  /** Evidence entries parseItems dropped as malformed (a plain string, a missing command). Absent when none. */
+  malformed?: number
+}
+
+/**
+ * The payload a caller must send, named in every refusal that a bad payload causes (0.10.1).
+ * Plain strings are not evidence: an entry is an object with a source, and a call needs the
+ * command that locates it, so a string has nothing the mod can check.
+ */
+export const EVIDENCE_SHAPE =
+  'each evidence entry is an object: {source:"call", command:<a piece of a tool call\'s input from this session>, excerpt:<words in that call\'s output, not in its input>} or {source:"user", excerpt:<words the user typed>}. A plain string is not an entry (no source, no command).'
+export const CONFIRM_PAYLOAD =
+  `pass items of { ask, outcome?, evidence: [...] }, where ask is the ask's id or its text (not "id"). ${EVIDENCE_SHAPE}`
 
 export type Verdict = {
   ask: string
@@ -97,6 +113,44 @@ const unescaped = (s: string): string => s.replace(/\\+"/g, '"').replace(/\\+n/g
 const holds = (text: string, excerpt: string): boolean =>
   norm(text).includes(excerpt) || norm(unescaped(text)).includes(excerpt)
 
+/** Longest answer kept, and most pairs kept, per AskUserQuestion (1.19). */
+export const ANSWER_CAP = 600
+export const ANSWERS_MAX = 20
+
+/**
+ * An AskUserQuestion's answers, read by question from the WHOLE result (1.19): every
+ * `"<question>"="<answer>"` pair, JSON-escaped quotes undone as `unescaped` does, an answer
+ * holding commas kept whole, anything after a `user notes:` marker left out. Pure.
+ */
+export function parseAnswers(resultText: string): QuestionAnswer[] {
+  const flat = unescaped(String(resultText ?? ''))
+  const cut = flat.search(/user notes:/i)
+  const body = cut === -1 ? flat : flat.slice(0, cut)
+  const out: QuestionAnswer[] = []
+  for (const m of body.matchAll(/"([^"]+)"="([^"]*)"/g)) {
+    out.push({ question: cleanText(m[1] ?? '').slice(0, ANSWER_CAP), answer: cleanText(m[2] ?? '').slice(0, ANSWER_CAP) })
+    if (out.length >= ANSWERS_MAX) break
+  }
+  return out
+}
+
+/**
+ * The structured check of a cited AskUserQuestion answer (1.19). The command names a question
+ * (either contains the other); the excerpt must lie in that question's answer or its `"q"="a"` form,
+ * in exactly one answer. The not-in-input rule does not apply: the answer is the person's choice,
+ * attested by the result. null = the command names no question, so the ordinary rule decides.
+ */
+function answerHolds(answers: readonly QuestionAnswer[], command: string, excerpt: string): boolean | null {
+  const named = answers.filter(a => {
+    const q = norm(a.question)
+    return q.length > 0 && (q.includes(command) || command.includes(q))
+  })
+  if (named.length === 0) return null
+  const x = norm(unescaped(excerpt))
+  const hit = named.filter(a => norm(a.answer).includes(x) || norm(`"${a.question}"="${a.answer}"`).includes(x))
+  return hit.length === 1
+}
+
 /** The ref of the observed call or heard prompt that bears this evidence out, made after `since`; else null. */
 export function bearsOut(e: Evidence, observed: readonly Observed[], heard: readonly Heard[], since: number): string | null {
   const excerpt = norm(e.excerpt)
@@ -107,16 +161,13 @@ export function bearsOut(e: Evidence, observed: readonly Observed[], heard: read
   }
   const command = norm(e.command)
   if (command.length < MIN_COMMAND) return null
-  const o = observed.find(
-    x =>
-      x.at >= since &&
-      !x.isError &&
-      x.tool !== CONFIRM_TOOL &&
-      !isReport(x) &&
-      holds(x.input, command) &&
-      holds(x.result, excerpt) &&
-      !holds(x.input, excerpt),
-  )
+  const o = observed.find(x => {
+    if (x.at < since || x.isError || x.tool === CONFIRM_TOOL || isReport(x)) return false
+    // 1.19: a call with parsed answers is judged by question, not through the capped input or the trimmed result.
+    const structured = x.answers !== undefined && x.answers.length > 0 ? answerHolds(x.answers, command, e.excerpt) : null
+    if (structured !== null) return structured
+    return holds(x.input, command) && holds(x.result, excerpt) && !holds(x.input, excerpt)
+  })
   return o === undefined ? null : o.toolUseId
 }
 
@@ -145,7 +196,12 @@ export function findAsk(asks: readonly Ask[], key: string): Ask | null {
 function judge(item: ConfirmItem, ask: Ask, observed: readonly Observed[], heard: readonly Heard[], person: string): Verdict {
   const base = { ask: item.ask, askId: ask.id, refs: [] as string[] }
   if (ask.state === 'witnessed') return { ...base, ok: true, reason: 'already witnessed' }
-  if (item.evidence.length === 0) return { ...base, ok: false, reason: 'no evidence cited' }
+  if (item.evidence.length === 0) {
+    const bad = item.malformed ?? 0
+    if (bad === 0) return { ...base, ok: false, reason: 'no evidence cited' }
+    const what = bad === 1 ? '1 evidence entry was' : `${bad} evidence entries were`
+    return { ...base, ok: false, reason: `${what} dropped as malformed, so none was checked: ${EVIDENCE_SHAPE}` }
+  }
   // A drop rests on the user alone: the model may not call off an ask on its own say.
   if (item.outcome === 'dropped' && !item.evidence.some(e => e.source === 'user')) {
     return { ...base, ok: false, reason: `a drop needs ${personRef(person)}'s own words calling the ask off (source user)` }
@@ -205,8 +261,10 @@ export function parseItems(input: unknown): ConfirmItem[] {
       if (x.source === 'call' && typeof x.command === 'string') return [{ source: 'call', command: x.command, excerpt: x.excerpt }]
       return []
     })
+    const malformed = ev.length - evidence.length
     const dropped = (item as { outcome?: unknown })?.outcome === 'dropped'
-    return [dropped ? { ask, outcome: 'dropped' as const, evidence } : { ask, evidence }]
+    const base = dropped ? { ask, outcome: 'dropped' as const, evidence } : { ask, evidence }
+    return [malformed > 0 ? { ...base, malformed } : base]
   })
 }
 
@@ -250,6 +308,7 @@ export function confirmSchema(person: string): Record<string, unknown> {
           },
           evidence: {
             type: 'array',
+            description: `Each entry is an object, never a plain string. ${EVIDENCE_SHAPE}`,
             items: {
               type: 'object',
               properties: {
@@ -288,6 +347,7 @@ export function confirmDescription(person: string): string {
   `or, for what only ${who} can witness (a layout), {source:"user", excerpt:<words ${who} typed>}. ` +
   `Only the first ${RESULT_HEAD} and last ${RESULT_TAIL} characters of an output are kept, ` +
   'so cite a short read-back (a grep or narrow query of the passage), never the middle of a long one. ' +
+  'Each evidence entry is an object, never a plain string (a string is dropped as malformed and the ask stays undone). ' +
   'Every citation must check out or the ask stays undone; a claim is not evidence, ' +
   "nor is a subagent's report or its own calls (an Agent, Task or TaskOutput result): read back what it changed. " +
   `When ${who} called an ask off, pass outcome "dropped" with those words as {source:"user"} evidence: ` +
