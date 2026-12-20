@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.1 - 2026-12-01
+
+From 405_85fifteen's witness kit (two board rows, confirmed by running it there). Overseer session `2026-12-02-0025` (cloud).
+
+- 2026-12-01: The hold's RETURNING rewrite refuses a statement with an unclosed tail; it no longer cuts the tail off. `withReturning` was meant to return null on an unclosed string, quoted identifier, block comment or dollar body, but its guard compared lengths, and the mask keeps the length either way, so the guard never fired. `DELETE FROM t WHERE id = 1 /* AND tenant = 7` became a delete on `id = 1` alone. The mask scan now reports an unclosed body itself (`scanSql`), and `withReturning` returns null on it. `maskSql` is unchanged for its other callers.
+- 2026-12-01: A quoted identifier whose lower case is longer than the original (U+0130) keeps the mask's length (`lowerSameLength`), so a closed statement with one is no longer refused a rewrite.
+- 2026-12-01: New tests in sql.test.ts: six unclosed-tail cases (string, block comment, `$$`, `$tag$`, identifier, E-string) and the U+0130 identifier. Suite: 985 pass, 4 fail (the four known band-drawing failures).
+
 ## 1.19.0 - 2026-11-01
 
 From `reports/witness-critique-2026-11-01.md` ("What objectively needs changing", items 1-5) and `reports/witness-triage-2026-11-01.md`, as Bradley ruled them on 2026-11-01 by AskUserQuestion (Overseer session 2026-11-01-1323): warnings "Quiet routine acts (Recommended)"; barnacles keyed by tool plus error class, weather never grows one, and "Never automatically" for auto-wash; sonar "Slow heartbeat when alone (Recommended)", which replaced his first answer "Sonar off by default" once he noted the sonar carries crosstalk between sessions in one repo. Built in buildday session C1 (cloud).

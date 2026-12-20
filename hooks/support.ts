@@ -331,7 +331,7 @@ export function withoutQuoted(text: string): string {
  * writes one (2026-10-18, three sessions), so the note never says the project keeps none.
  */
 export function closePrintNote(print: string, estate = true): string {
-  const settle = estate ? 'triage it in /close Step 4b' : 'settle it'
+  const settle = estate ? 'triage it at /close' : 'settle it'
   return [
     `witness: no session log was open when /close was typed, so the watch print could not be written into one. It follows here: ${settle} as if it stood in the log, and give the verdicts in the close summary.`,
     '',

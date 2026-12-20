@@ -157,6 +157,22 @@ test('the rewrite is refused, never guessed, when the text cannot be proved whol
   expect(withReturning('DELETE FROM t')).toBeNull()
 })
 
+test('an unclosed tail after the WHERE is refused, never cut off (the 405_85fifteen kit)', () => {
+  // 405_85fifteen ran these against its own copy: each was rewritten with the open tail dropped.
+  expect(withReturning("DELETE FROM t WHERE name = 'bob")).toBeNull()
+  expect(withReturning('DELETE FROM t WHERE id = 1 /* AND tenant = 7')).toBeNull()
+  expect(withReturning('DELETE FROM t WHERE body = $$ open')).toBeNull()
+  expect(withReturning('DELETE FROM t WHERE body = $tag$ open')).toBeNull()
+  expect(withReturning('DELETE FROM t WHERE "Name = 1')).toBeNull()
+  expect(withReturning("UPDATE t SET a = 1 WHERE b = E'x\\'")).toBeNull()
+})
+
+test('a closed non-ASCII quoted identifier still gets its rewrite', () => {
+  // U+0130 lower-cases to two code units; the mask must keep the length anyway.
+  const q = 'DELETE FROM t WHERE "İd" = 1'
+  expect(withReturning(q)).toEqual(`WITH w AS (${q} RETURNING *) SELECT * FROM w`)
+})
+
 test('every CTE form carries the whole original statement', () => {
   const cases = [
     "UPDATE workspace.todo_mirror SET status='Done' WHERE id='x'",

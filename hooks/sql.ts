@@ -55,7 +55,17 @@ function isEscapeString(sql: string, i: number): boolean {
   return (prev === 'E' || prev === 'e') && !/[A-Za-z0-9_$]/.test(before)
 }
 
-function maskQuoted(sql: string, i: number, q: string): { out: string; end: number } {
+/** Lower-case one code unit at a time, so the mask keeps the original's length. */
+function lowerSameLength(s: string): string {
+  let out = ''
+  for (const ch of s.split('')) {
+    const lo = ch.toLowerCase()
+    out += lo.length === 1 ? lo : ch
+  }
+  return out
+}
+
+function maskQuoted(sql: string, i: number, q: string): { out: string; end: number; closed: boolean } {
   const escapes = q === "'" && isEscapeString(sql, i)
   let j = i + 1
   while (j < sql.length) {
@@ -74,12 +84,23 @@ function maskQuoted(sql: string, i: number, q: string): { out: string; end: numb
   }
   const end = Math.min(j + 1, sql.length)
   const inner = sql.slice(i + 1, Math.min(j, sql.length))
-  if (q === "'") return { out: `'${blank(inner.length)}${j < sql.length ? "'" : ''}`, end }
-  const ident = inner.toLowerCase().replace(/[\s"]/g, '_')
-  return { out: ` ${ident}${j < sql.length ? ' ' : ''}`, end }
+  const closed = j < sql.length
+  if (q === "'") return { out: `'${blank(inner.length)}${closed ? "'" : ''}`, end, closed }
+  const ident = lowerSameLength(inner).replace(/[\s"]/g, '_')
+  return { out: ` ${ident}${closed ? ' ' : ''}`, end, closed }
 }
 
 export function maskSql(sql: string): string {
+  return scanSql(sql).masked
+}
+
+/**
+ * The mask, and whether a string, quoted identifier, block comment or dollar body
+ * runs to the end of the text without closing. The mask keeps the length either
+ * way, so the length alone can never show an unclosed body.
+ */
+function scanSql(sql: string): { masked: string; unclosed: boolean } {
+  let unclosed = false
   let out = ''
   let i = 0
   while (i < sql.length) {
@@ -91,16 +112,19 @@ export function maskSql(sql: string): string {
       i = e
     } else if (c === '/' && nx === '*') {
       const k = sql.indexOf('*/', i + 2)
+      if (k === -1) unclosed = true
       const e = k === -1 ? sql.length : k + 2
       out += sql.slice(i, e).replace(/[^\n]/g, ' ')
       i = e
     } else if (c === "'" || c === '"') {
       const r = maskQuoted(sql, i, c)
+      if (!r.closed) unclosed = true
       out += r.out
       i = r.end
     } else if (c === '$' && /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.test(sql.slice(i))) {
       const tag = (/^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i)) as RegExpExecArray)[0]
       const k = sql.indexOf(tag, i + tag.length)
+      if (k === -1) unclosed = true
       const e = k === -1 ? sql.length : k + tag.length
       out += sql.slice(i, e).replace(/[^\n]/g, ' ')
       i = e
@@ -109,7 +133,7 @@ export function maskSql(sql: string): string {
       i++
     }
   }
-  return out
+  return { masked: out, unclosed }
 }
 
 function splitStmts(sql: string): Stmt[] {
@@ -212,7 +236,8 @@ export function needsHold(sql: string): boolean {
  * only "let through" and "cancel": never guess at a cut that could drop a WHERE.
  */
 export function withReturning(sql: string): string | null {
-  if (maskSql(sql).length !== sql.length) return null
+  const scan = scanSql(sql)
+  if (scan.unclosed || scan.masked.length !== sql.length) return null
   const stmts = splitStmts(sql)
   if (stmts.length !== 1) return null
   const stmt = stmts[0] as Stmt
